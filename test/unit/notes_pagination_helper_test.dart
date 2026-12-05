@@ -148,4 +148,25 @@ void main() {
     );
     expect(noMore.loadMoreState, LoadMoreState.noMore);
   });
+
+  test('PAGE-06B endLoadAttempt keeps failed state for retry UI', () {
+    final failed = applyLoadMoreFailure(
+      const NotesPaginationState(
+        currentPage: 3,
+        hasMoreData: true,
+        loadMoreState: LoadMoreState.loadingMore,
+      ),
+    );
+    final ended = endLoadAttempt(failed);
+    expect(ended.loadMoreState, LoadMoreState.failed);
+    expect(ended.hasMoreData, isTrue);
+    expect(ended.currentPage, 2);
+  });
+
+  test('PAGE-06C applyFullLoadResult closes pagination (no stuck loading)', () {
+    final state = applyFullLoadResult();
+    expect(state.hasMoreData, isFalse);
+    expect(state.loadMoreState, LoadMoreState.noMore);
+    expect(state.currentPage, 0);
+  });
 }

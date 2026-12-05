@@ -258,6 +258,13 @@ class AppConfig {
     String? lastToken,
     String? lastUsername,
     String? lastServerUrl,
+    // Explicit-update flags for nullable fields: passing null without the
+    // flag keeps the old value; with the flag, null really clears it.
+    // (lastToken ?? this.lastToken made logout unable to clear the token.)
+    bool updateMemosApiUrl = false,
+    bool updateLastToken = false,
+    bool updateLastUsername = false,
+    bool updateLastServerUrl = false,
     bool? rememberLogin,
     bool? autoLogin,
     bool? autoSyncEnabled,
@@ -302,10 +309,15 @@ class AppConfig {
   }) =>
       AppConfig(
         isLocalMode: isLocalMode ?? this.isLocalMode,
-        memosApiUrl: memosApiUrl ?? this.memosApiUrl,
-        lastToken: lastToken ?? this.lastToken,
-        lastUsername: lastUsername ?? this.lastUsername,
-        lastServerUrl: lastServerUrl ?? this.lastServerUrl,
+        memosApiUrl:
+            updateMemosApiUrl ? memosApiUrl : (memosApiUrl ?? this.memosApiUrl),
+        lastToken: updateLastToken ? lastToken : (lastToken ?? this.lastToken),
+        lastUsername: updateLastUsername
+            ? lastUsername
+            : (lastUsername ?? this.lastUsername),
+        lastServerUrl: updateLastServerUrl
+            ? lastServerUrl
+            : (lastServerUrl ?? this.lastServerUrl),
         rememberLogin: rememberLogin ?? this.rememberLogin,
         autoLogin: autoLogin ?? this.autoLogin,
         autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,

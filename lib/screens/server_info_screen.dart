@@ -11,6 +11,55 @@ import 'package:inkroot/utils/responsive_utils.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+/// Probes whether the Memos server is reachable *as the current user*.
+///
+/// Uses the authenticated `auth/me` endpoint with the live session token
+/// (both `/api/v1/...` and 26.10+ `/api/...` prefixes), falling back to
+/// instance profile endpoints when there is no token. The old probe hit
+/// removed `workspace/profile`/`status` routes with `lastToken`, which
+/// is null when "remember login" is off — so the settings page reported
+/// 连接异常 while sync worked (Issue #19).
+Future<bool> probeMemosConnection({
+  required String baseUrl,
+  String? token,
+  http.Client? client,
+  Duration timeout = const Duration(seconds: 15),
+}) async {
+  final normalized = baseUrl.replaceAll(RegExp(r'/+$'), '');
+  final hasToken = token != null && token.isNotEmpty;
+  final paths = hasToken
+      ? const ['/api/v1/auth/me', '/api/auth/me']
+      : const [
+          '/api/v1/instance/profile',
+          '/api/instance/profile',
+          '/api/v1/workspace/profile',
+        ];
+  final headers = {
+    'Accept': 'application/json',
+    if (hasToken) 'Authorization': 'Bearer $token',
+  };
+  final effectiveClient = client ?? http.Client();
+  try {
+    for (final path in paths) {
+      try {
+        final response = await effectiveClient
+            .get(Uri.parse('$normalized$path'), headers: headers)
+            .timeout(timeout);
+        if (response.statusCode == 200) {
+          return true;
+        }
+      } on Object {
+        // Try the next prefix/endpoint shape.
+      }
+    }
+    return false;
+  } finally {
+    if (client == null) {
+      effectiveClient.close();
+    }
+  }
+}
+
 class ServerInfoScreen extends StatefulWidget {
   const ServerInfoScreen({super.key});
 
@@ -92,8 +141,12 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
     if (serverUrl.isNotEmpty) {
       try {
         final uri = Uri.parse(serverUrl);
-        _serverAddressController.text = uri.host;
-        _portController.text = uri.port.toString();
+        // Preserve sub-path and IPv6 brackets in the display form;
+        // splitting into bare host/port dropped both.
+        final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+        final path = uri.path == '/' ? '' : uri.path;
+        _serverAddressController.text = '$host$path';
+        _portController.text = uri.hasPort ? uri.port.toString() : '';
         _useHttps = uri.scheme == 'https';
       } on Object catch (e) {
         Log.ui.warning(
@@ -104,7 +157,8 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
     } else {
       _portController.text = '443';
     }
-    _apiKeyController.text = appProvider.appConfig.lastToken ?? '';
+    _apiKeyController.text =
+        appProvider.user?.token ?? appProvider.appConfig.lastToken ?? '';
 
     // 如果已登录，更新连接状态（延迟到didChangeDependencies）
     if (appProvider.isLoggedIn) {
@@ -165,65 +219,28 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
     if (!appProvider.isLoggedIn) {
       return;
     }
-
-    try {
-      final response = await _pingMemosApi(appProvider);
-
-      if (response.statusCode == 200) {
-        final startTime = DateTime.now();
-        await _pingMemosApi(appProvider);
-        final endTime = DateTime.now();
-        final latency = endTime.difference(startTime).inMilliseconds;
-
-        if (mounted) {
-          setState(() {
-            _connectionStatus =
-                AppLocalizationsSimple.of(context)?.connected ?? '已连接';
-            _isConnectionHealthy = true;
-            _latency = '$latency ms';
-          });
-        }
-      } else {
-        throw Exception('服务器响应错误: ${response.statusCode}');
-      }
-    } on Object {
-      if (mounted) {
-        setState(() {
-          _connectionStatus =
-              AppLocalizationsSimple.of(context)?.connectionAbnormal ?? '连接异常';
-          _isConnectionHealthy = false;
-          _latency = AppLocalizationsSimple.of(context)?.timeout ?? '超时';
-        });
-      }
-    }
-  }
-
-  Future<http.Response> _pingMemosApi(AppProvider appProvider) async {
     final baseUrl = appProvider.appConfig.memosApiUrl;
     if (baseUrl == null || baseUrl.isEmpty) {
-      throw Exception(
-        AppLocalizationsSimple.of(context)?.serverUrlEmpty ?? '服务器地址为空',
-      );
+      return;
     }
 
-    final headers = {
-      'Accept': 'application/json',
-      if (appProvider.appConfig.lastToken != null)
-        'Authorization': 'Bearer ${appProvider.appConfig.lastToken}',
-    };
-
-    http.Response? lastResponse;
-    for (final path in ['/api/v1/workspace/profile', '/api/v1/status']) {
-      final response = await http
-          .get(Uri.parse('$baseUrl$path'), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      if (response.statusCode == 200) {
-        return response;
-      }
-      lastResponse = response;
+    final startTime = DateTime.now();
+    final healthy = await probeMemosConnection(
+      baseUrl: baseUrl,
+      token: appProvider.user?.token ?? appProvider.appConfig.lastToken,
+    );
+    if (!mounted) {
+      return;
     }
-
-    return lastResponse!;
+    setState(() {
+      _isConnectionHealthy = healthy;
+      _connectionStatus = healthy
+          ? (AppLocalizationsSimple.of(context)?.connected ?? '已连接')
+          : (AppLocalizationsSimple.of(context)?.connectionAbnormal ?? '连接异常');
+      _latency = healthy
+          ? '${DateTime.now().difference(startTime).inMilliseconds} ms'
+          : (AppLocalizationsSimple.of(context)?.timeout ?? '超时');
+    });
   }
 
   void _initializeLogs() {
@@ -415,17 +432,13 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
         return;
       }
 
-      // 首先将本地数据同步到服务器
-      addLog('正在同步本地数据到服务器...');
-      final syncResult = await appProvider.syncLocalDataToServer();
+      // Single pass: syncLocalDataToServer uploads then fetches.
+      // (Previously this fetched a second time and reported the upload
+      // boolean as the whole result.)
+      addLog('正在同步数据...');
+      final result = await appProvider.syncLocalDataToServer();
 
-      // 然后从服务器获取最新数据（包含刚才上传的数据和其他更新）
-      addLog('正在从服务器获取最新数据...');
-      await appProvider.fetchNotesFromServer();
-
-      final result = syncResult;
-
-      if (result) {
+      if (result.isSuccess) {
         addLog('同步成功', LogType.success);
         _showToast('同步成功', ToastType.success);
 
@@ -442,8 +455,8 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
           await appProvider.setUser(updatedUser);
         }
       } else {
-        addLog('同步失败', LogType.error);
-        _showToast('同步失败', ToastType.error);
+        addLog(result.userMessage, LogType.error);
+        _showToast(result.userMessage, ToastType.error);
       }
     } on Object catch (e) {
       setState(() {
@@ -506,7 +519,12 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
       try {
         uri = Uri.parse(appProvider.appConfig.memosApiUrl!);
         addLog('服务器地址: ${uri.host}', LogType.success);
-        addLog('端口: ${uri.port}', LogType.success);
+        if (uri.hasPort) {
+          addLog('端口: ${uri.port}', LogType.success);
+        }
+        if (uri.path.isNotEmpty && uri.path != '/') {
+          addLog('子路径: ${uri.path}', LogType.success);
+        }
         addLog('协议: ${uri.scheme.toUpperCase()}', LogType.success);
       } on Object catch (e) {
         addLog('解析服务器地址失败: $e', LogType.error);
@@ -520,10 +538,10 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
       try {
         // 使用Http.head请求检查连接性
         final dnsStart = DateTime.now();
+        // Full base URL: rebuilding scheme://host:port dropped the
+        // sub-path and broke IPv6 literals.
         await http
-            .head(
-              Uri.parse('${uri.scheme}://${uri.host}:${uri.port}'),
-            )
+            .head(Uri.parse(appProvider.appConfig.memosApiUrl!))
             .timeout(const Duration(seconds: 5));
         final dnsEnd = DateTime.now();
         final dnsDuration = dnsEnd.difference(dnsStart).inMilliseconds;
@@ -538,11 +556,14 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
 
       try {
         final apiStart = DateTime.now();
-        final response = await _pingMemosApi(appProvider);
+        final healthy = await probeMemosConnection(
+          baseUrl: appProvider.appConfig.memosApiUrl!,
+          token: appProvider.user?.token ?? appProvider.appConfig.lastToken,
+        );
         final apiEnd = DateTime.now();
         final apiDuration = apiEnd.difference(apiStart).inMilliseconds;
 
-        if (response.statusCode == 200) {
+        if (healthy) {
           addLog('API连接成功，响应时间: ${apiDuration}ms', LogType.success);
           setState(() {
             _connectionStatus =
@@ -551,7 +572,7 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
             _latency = '$apiDuration ms';
           });
         } else {
-          addLog('API连接失败: HTTP ${response.statusCode}', LogType.error);
+          addLog('API连接失败: 鉴权端点无响应或返回错误', LogType.error);
           setState(() {
             _connectionStatus =
                 AppLocalizationsSimple.of(context)?.connectionAbnormal ??
@@ -572,15 +593,17 @@ class _ServerInfoScreenState extends State<ServerInfoScreen> {
         return;
       }
 
-      // 验证Token
-      if (appProvider.appConfig.lastToken != null) {
+      // 验证Token（用当前会话 token，未记住登录时 lastToken 为空）
+      final currentToken =
+          appProvider.user?.token ?? appProvider.appConfig.lastToken;
+      if (currentToken != null) {
         addLog('验证Token...');
 
         try {
           final tokenStart = DateTime.now();
           final tokenService = MemosApiServiceFixed(
             baseUrl: appProvider.appConfig.memosApiUrl!,
-            token: appProvider.appConfig.lastToken,
+            token: currentToken,
           );
           await tokenService.getUserInfo().timeout(const Duration(seconds: 5));
           final tokenEnd = DateTime.now();

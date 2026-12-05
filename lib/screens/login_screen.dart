@@ -12,6 +12,91 @@ import 'package:inkroot/utils/responsive_utils.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:provider/provider.dart';
 
+/// Normalizes a user-typed Memos server address.
+///
+/// Accepts bare `192.168.1.100:5230`, `localhost:5230`, `[::1]:5230`,
+/// sub-paths and any-case schemes. Bare private/local addresses default
+/// to http (self-hosted Memos on a LAN rarely has a certificate); bare
+/// public hosts default to https. Trailing slashes, query and fragment
+/// are dropped.
+///
+/// NOTE for merge: this is the local fallback until the API layer's
+/// single normalization entry point lands; expected signature there is
+/// `ApiServiceFactory.normalizeApiUrl(String) -> String` with the same
+/// private-IP http default, after which this helper should delegate.
+String normalizeServerUrlInput(String raw) {
+  var value = raw.trim();
+  if (value.isEmpty) {
+    return value;
+  }
+  final schemeMatch = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(value);
+  if (schemeMatch == null) {
+    final hostPart = value.split('/').first;
+    final host = hostPart.startsWith('[')
+        ? hostPart.substring(0, hostPart.indexOf(']') + 1)
+        : hostPart.split(':').first;
+    value = '${_isPrivateOrLocalHost(host) ? 'http' : 'https'}://$value';
+  }
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.host.isEmpty) {
+    return value.replaceAll(RegExp(r'/+$'), '');
+  }
+  final path = uri.path.replaceAll(RegExp(r'/+$'), '');
+  return Uri(
+    scheme: uri.scheme.toLowerCase(),
+    userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+    host: uri.host,
+    port: uri.hasPort ? uri.port : null,
+    path: path.isEmpty ? null : path,
+  ).toString();
+}
+
+bool _isPrivateOrLocalHost(String host) {
+  final h = host.toLowerCase().replaceAll(RegExp(r'^\[|\]$'), '');
+  if (h == 'localhost' || h.endsWith('.local') || h == '::1') {
+    return true;
+  }
+  final parts = h.split('.');
+  if (parts.length == 4) {
+    final octets = parts.map(int.tryParse).toList();
+    if (octets.every((o) => o != null && o >= 0 && o <= 255)) {
+      final a = octets[0]!;
+      final b = octets[1]!;
+      return a == 10 ||
+          a == 127 ||
+          (a == 172 && b >= 16 && b <= 31) ||
+          (a == 192 && b == 168) ||
+          (a == 169 && b == 254);
+    }
+  }
+  // IPv6 unique-local / link-local.
+  return h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
+}
+
+/// True when the (normalized) address would send credentials in cleartext.
+bool isCleartextServerUrl(String raw) =>
+    normalizeServerUrlInput(raw).startsWith('http://');
+
+/// Form validator for the custom server field. http/IP self-hosted
+/// servers are allowed; cleartext is warned about in the UI, not blocked.
+String? validateServerUrlInput(String? value) {
+  final trimmed = value?.trim() ?? '';
+  if (trimmed.isEmpty) {
+    return '请填写服务器地址，例如：https://demo.memos.app 或 192.168.1.100:5230';
+  }
+  if (trimmed.contains(RegExp(r'\s'))) {
+    return '地址格式不对，示例：https://demo.memos.app 或 192.168.1.100:5230';
+  }
+  final normalized = normalizeServerUrlInput(trimmed);
+  final uri = Uri.tryParse(normalized);
+  if (uri == null ||
+      uri.host.isEmpty ||
+      (uri.scheme != 'http' && uri.scheme != 'https')) {
+    return '地址格式不对，示例：https://demo.memos.app 或 192.168.1.100:5230';
+  }
+  return null;
+}
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
@@ -287,6 +372,8 @@ class _LoginScreenState extends State<LoginScreen>
 
   // 🎯 大厂标准：处理自定义服务器地址变化
   Future<void> _onCustomServerUrlChanged(String url) async {
+    // Rebuild so the cleartext warning tracks the input.
+    setState(() {});
     final appProvider = Provider.of<AppProvider>(context, listen: false);
     final prefsService = appProvider.preferencesService;
 
@@ -341,7 +428,7 @@ class _LoginScreenState extends State<LoginScreen>
     try {
       final appProvider = Provider.of<AppProvider>(context, listen: false);
       final serverUrl = _useCustomServer
-          ? _serverController.text.trim()
+          ? normalizeServerUrlInput(_serverController.text)
           : AppConfig.officialMemosServer;
       final username = _usernameController.text.trim();
       final password = _passwordController.text.trim();
@@ -1502,18 +1589,9 @@ class _LoginScreenState extends State<LoginScreen>
               ),
               keyboardType: TextInputType.url,
               onChanged: _onCustomServerUrlChanged,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return '请填写服务器地址，例如：https://demo.memos.app';
-                }
-                if (!value.startsWith('http://') &&
-                    !value.startsWith('https://')) {
-                  return '地址格式不对，需要以 https:// 开头\n示例：https://demo.memos.app';
-                }
-                return null;
-              },
+              validator: validateServerUrlInput,
               decoration: InputDecoration(
-                hintText: 'https://your-memos-server.com',
+                hintText: 'https://demo.memos.app 或 192.168.1.100:5230',
                 hintStyle: TextStyle(
                   color: textSecondary,
                   fontSize: 15,
@@ -1580,6 +1658,30 @@ class _LoginScreenState extends State<LoginScreen>
                 ),
               ),
             ),
+            if (isCleartextServerUrl(_serverController.text)) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: Colors.orange.shade700,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '当前使用 http 明文连接，账号密码与笔记内容在网络上不加密。'
+                      '自建服务器在局域网内可用，公网访问建议改用 https。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.orange.shade800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ],
       );
