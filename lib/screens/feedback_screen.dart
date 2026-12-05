@@ -6,10 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:inkroot/config/app_config.dart';
 import 'package:inkroot/l10n/app_localizations_simple.dart';
+import 'package:inkroot/services/feedback_service.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/utils/responsive_utils.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class FeedbackScreen extends StatefulWidget {
   const FeedbackScreen({super.key});
@@ -26,6 +27,7 @@ class _FeedbackScreenState extends State<FeedbackScreen>
 
   int _selectedTypeIndex = 0;
   bool _isSubmitting = false;
+  final FeedbackService _feedbackService = FeedbackService();
 
   late AnimationController _fadeController;
   late AnimationController _slideController;
@@ -121,37 +123,21 @@ class _FeedbackScreenState extends State<FeedbackScreen>
     });
 
     try {
-      // 构建邮件内容
+      // App 内直交反馈中台（与 OneDay 共用服务，app=inkroot 区分），
+      // 成功当场拿到工单号，不再跳邮件 App。
       final feedbackTypes = _getFeedbackTypes(context);
-      final subject = Uri.encodeComponent(
-        'InkRoot 用户反馈 - ${feedbackTypes[_selectedTypeIndex]}',
+      final ticketId = await _feedbackService.submit(
+        category: FeedbackService.categoryForTypeIndex(_selectedTypeIndex),
+        typeLabel: feedbackTypes[_selectedTypeIndex],
+        contact: _contactController.text,
+        message: _feedbackController.text,
       );
-      final body = Uri.encodeComponent('''
-亲爱的开发团队，
-
-反馈类型：${feedbackTypes[_selectedTypeIndex]}
-联系方式：${_contactController.text}
-
-反馈内容：
-${_feedbackController.text}
-
----
-来自 InkRoot 应用的用户反馈
-发送时间：${DateTime.now().toString().split('.')[0]}
-''');
-
-      final emailUrl =
-          'mailto:${AppConfig.supportEmail}?subject=$subject&body=$body';
-
-      if (await canLaunchUrl(Uri.parse(emailUrl))) {
-        await launchUrl(Uri.parse(emailUrl));
-
-        // 显示成功提示
-        if (mounted) {
-          _showSuccessDialog();
-        }
-      } else {
-        // 如果无法打开邮件客户端，复制到剪贴板
+      if (mounted) {
+        _showSuccessDialog(ticketId);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        SnackBarUtils.showError(context, _humanError(e));
         _copyToClipboard();
       }
     } on Object {
@@ -172,6 +158,13 @@ ${_feedbackController.text}
     }
   }
 
+  String _humanError(ApiException e) => switch (e) {
+        ApiNetworkException() => '网络连接失败，反馈未送达，已为您复制到剪贴板',
+        ApiTimeoutException() => '提交超时，反馈可能未送达，已为您复制到剪贴板',
+        ApiHttpException() => '反馈服务暂时不可用，已为您复制到剪贴板',
+        ApiParseException() => '反馈服务响应异常，已为您复制到剪贴板',
+      };
+
   void _copyToClipboard() {
     final feedbackTypes = _getFeedbackTypes(context);
     final content = '''
@@ -189,7 +182,7 @@ ${_feedbackController.text}
     );
   }
 
-  void _showSuccessDialog() {
+  void _showSuccessDialog(String ticketId) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
@@ -240,6 +233,18 @@ ${_feedbackController.text}
                 fontSize: ResponsiveUtils.responsiveFontSize(context, 14),
                 color: isDarkMode ? Colors.white70 : Colors.black54,
                 height: 1.5,
+              ),
+            ),
+
+            SizedBox(height: ResponsiveUtils.responsiveSpacing(context, 12)),
+
+            SelectableText(
+              '反馈编号：$ticketId',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: ResponsiveUtils.responsiveFontSize(context, 14),
+                fontWeight: FontWeight.w600,
+                color: isDarkMode ? Colors.white : AppTheme.textPrimaryColor,
               ),
             ),
 
