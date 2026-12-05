@@ -2,12 +2,17 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:inkroot/config/app_config.dart';
 import 'package:inkroot/models/cloud_verification_models.dart';
+import 'package:inkroot/services/http/api_client.dart';
 
 /// 星河云验证服务
 class CloudVerificationService {
+  CloudVerificationService({ApiClient? apiClient})
+      : _api = apiClient ?? ApiClient();
+
+  final ApiClient _api;
+
   /// 获取应用配置
   Future<CloudAppConfigResponse?> fetchAppConfig() async {
     if (!AppConfig.enableCloudVerification) {
@@ -27,14 +32,14 @@ class CloudVerificationService {
         },
       );
 
-
-      final response = await http.get(
+      final response = await _api.get(
         uri,
         headers: {
           'User-Agent': AppConfig.userAgent,
           'Accept': 'application/json',
         },
-      ).timeout(const Duration(seconds: 15));
+        timeout: const Duration(seconds: 15),
+      );
 
       debugPrint('CloudVerification: 应用配置响应状态码 - ${response.statusCode}');
 
@@ -69,14 +74,14 @@ class CloudVerificationService {
         },
       );
 
-
-      final response = await http.get(
+      final response = await _api.get(
         uri,
         headers: {
           'User-Agent': AppConfig.userAgent,
           'Accept': 'application/json',
         },
-      ).timeout(const Duration(seconds: 15));
+        timeout: const Duration(seconds: 15),
+      );
 
       debugPrint('CloudVerification: 应用公告响应状态码 - ${response.statusCode}');
 

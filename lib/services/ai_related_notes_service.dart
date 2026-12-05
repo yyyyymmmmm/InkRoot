@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:inkroot/config/app_config.dart';
 import 'package:inkroot/models/note_model.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 🚀 AI 相关笔记服务 - 超越大厂版
@@ -13,6 +13,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// - OpenAI 模型：使用 Embedding API（高精度向量相似度）
 /// - DeepSeek/其他：使用 Chat API（AI 智能语义分析）
 class AIRelatedNotesService {
+  AIRelatedNotesService({ApiClient? apiClient})
+      : _api = apiClient ?? ApiClient();
+
+  final ApiClient _api;
+
   // 🚀 使用统一配置管理
   static const String _cachePrefix = AppConfig.noteCachePrefix;
   static const Duration _cacheExpiry =
@@ -142,19 +147,18 @@ class AIRelatedNotesService {
     required String apiUrl,
   }) async {
     try {
-      final response = await http
-          .post(
-            Uri.parse('$apiUrl/embeddings'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $apiKey',
-            },
-            body: json.encode({
-              'model': 'text-embedding-3-small',
-              'input': text.substring(0, min(text.length, 2000)),
-            }),
-          )
-          .timeout(const Duration(seconds: 10));
+      final response = await _api.post(
+        Uri.parse('$apiUrl/embeddings'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $apiKey',
+        },
+        body: json.encode({
+          'model': 'text-embedding-3-small',
+          'input': text.substring(0, min(text.length, 2000)),
+        }),
+        timeout: const Duration(seconds: 10),
+      );
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body) as Map<String, dynamic>;
@@ -192,26 +196,25 @@ class AIRelatedNotesService {
       final prompt = _buildAnalysisPrompt(currentNote, candidates);
 
       // 调用 Chat API
-      final response = await http
-          .post(
-            Uri.parse('$apiUrl/chat/completions'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $apiKey',
-            },
-            body: json.encode({
-              'model': model,
-              'messages': [
-                {'role': 'system', 'content': '你是一个专业的笔记分析助手，擅长理解笔记之间的语义关联。'},
-                {
-                  'role': 'user',
-                  'content': prompt,
-                }
-              ],
-              'temperature': 0.3,
-            }),
-          )
-          .timeout(const Duration(seconds: 30));
+      final response = await _api.post(
+        Uri.parse('$apiUrl/chat/completions'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $apiKey',
+        },
+        body: json.encode({
+          'model': model,
+          'messages': [
+            {'role': 'system', 'content': '你是一个专业的笔记分析助手，擅长理解笔记之间的语义关联。'},
+            {
+              'role': 'user',
+              'content': prompt,
+            }
+          ],
+          'temperature': 0.3,
+        }),
+        timeout: const Duration(seconds: 30),
+      );
 
       if (response.statusCode == 200) {
         final data = json.decode(utf8.decode(response.bodyBytes))

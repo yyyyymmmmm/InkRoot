@@ -1,15 +1,21 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:inkroot/models/notion_field_mapping.dart';
+import 'package:inkroot/services/http/api_client.dart';
 
 /// Notion API 服务
 /// 参考滴答清单的 Notion 集成实现
 class NotionApiService {
+  NotionApiService({ApiClient? apiClient}) {
+    // 鉴权头由底座统一注入；注入自定义 client 时由其 provider 负责。
+    _api = apiClient ?? ApiClient(authTokenProvider: () => _accessToken);
+  }
+
   static const String _baseUrl = 'https://api.notion.com/v1';
   static const String _notionVersion = '2022-06-28';
 
+  late final ApiClient _api;
   String? _accessToken;
 
   /// 设置访问令牌
@@ -19,7 +25,6 @@ class NotionApiService {
 
   /// 获取通用请求头
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer $_accessToken',
         'Notion-Version': _notionVersion,
         'Content-Type': 'application/json',
       };
@@ -31,7 +36,7 @@ class NotionApiService {
     }
 
     try {
-      final response = await http.get(
+      final response = await _api.get(
         Uri.parse('$_baseUrl/users/me'),
         headers: _headers,
       );
@@ -45,7 +50,7 @@ class NotionApiService {
   /// 搜索数据库
   Future<List<NotionDatabase>> searchDatabases() async {
     try {
-      final response = await http.post(
+      final response = await _api.post(
         Uri.parse('$_baseUrl/search'),
         headers: _headers,
         body: jsonEncode({
@@ -74,7 +79,7 @@ class NotionApiService {
   /// 获取数据库详情
   Future<NotionDatabase> getDatabase(String databaseId) async {
     try {
-      final response = await http.get(
+      final response = await _api.get(
         Uri.parse('$_baseUrl/databases/$databaseId'),
         headers: _headers,
       );
@@ -101,7 +106,7 @@ class NotionApiService {
     DateTime? createdAt,
   }) async {
     try {
-      final response = await http.post(
+      final response = await _api.post(
         Uri.parse('$_baseUrl/pages'),
         headers: _headers,
         body: jsonEncode({
@@ -152,7 +157,7 @@ class NotionApiService {
     required String titleValue,
   }) async {
     try {
-      final response = await http.post(
+      final response = await _api.post(
         Uri.parse('$_baseUrl/databases/$databaseId/query'),
         headers: _headers,
         body: jsonEncode({
@@ -316,7 +321,7 @@ class NotionApiService {
         debugPrint('  📄 内容将写入页面正文 (${content.length} 字符)');
       }
 
-      final response = await http.post(
+      final response = await _api.post(
         Uri.parse('$_baseUrl/pages'),
         headers: _headers,
         body: jsonEncode(body),
@@ -365,7 +370,7 @@ class NotionApiService {
       }
 
       if (properties.isNotEmpty) {
-        await http.patch(
+        await _api.patch(
           Uri.parse('$_baseUrl/pages/$pageId'),
           headers: _headers,
           body: jsonEncode({'properties': properties}),
@@ -446,7 +451,7 @@ class NotionApiService {
 
       // 更新属性
       if (properties.isNotEmpty) {
-        await http.patch(
+        await _api.patch(
           Uri.parse('$_baseUrl/pages/$pageId'),
           headers: _headers,
           body: jsonEncode({'properties': properties}),
@@ -469,7 +474,7 @@ class NotionApiService {
   /// 删除页面（归档）
   Future<void> deletePage(String pageId) async {
     try {
-      await http.patch(
+      await _api.patch(
         Uri.parse('$_baseUrl/pages/$pageId'),
         headers: _headers,
         body: jsonEncode({
@@ -485,7 +490,7 @@ class NotionApiService {
   /// 查询数据库中的页面
   Future<List<NotionPage>> queryDatabasePages(String databaseId) async {
     try {
-      final response = await http.post(
+      final response = await _api.post(
         Uri.parse('$_baseUrl/databases/$databaseId/query'),
         headers: _headers,
         body: jsonEncode({}),
@@ -509,7 +514,7 @@ class NotionApiService {
   /// 获取页面内容
   Future<String> getPageContent(String pageId) async {
     try {
-      final response = await http.get(
+      final response = await _api.get(
         Uri.parse('$_baseUrl/blocks/$pageId/children'),
         headers: _headers,
       );
@@ -666,7 +671,7 @@ class NotionApiService {
 
   /// 删除页面内容
   Future<void> _deletePageContent(String pageId) async {
-    final response = await http.get(
+    final response = await _api.get(
       Uri.parse('$_baseUrl/blocks/$pageId/children'),
       headers: _headers,
     );
@@ -677,7 +682,7 @@ class NotionApiService {
 
       for (final rawBlock in blocks) {
         final block = rawBlock as Map<String, dynamic>;
-        await http.delete(
+        await _api.delete(
           Uri.parse('$_baseUrl/blocks/${block['id'] as String}'),
           headers: _headers,
         );
@@ -687,7 +692,7 @@ class NotionApiService {
 
   /// 追加页面内容
   Future<void> _appendPageContent(String pageId, String content) async {
-    await http.patch(
+    await _api.patch(
       Uri.parse('$_baseUrl/blocks/$pageId/children'),
       headers: _headers,
       body: jsonEncode({

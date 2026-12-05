@@ -7,8 +7,9 @@
 
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart';
 import 'package:inkroot/config/app_config.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/utils/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,11 @@ class FeatureFlagService {
   factory FeatureFlagService() => _instance;
   FeatureFlagService._internal();
   static final FeatureFlagService _instance = FeatureFlagService._internal();
+
+  ApiClient _api = ApiClient();
+
+  @visibleForTesting
+  void setApiClientForTesting(ApiClient client) => _api = client;
 
   static const Logger _log = Logger('FeatureFlag');
 
@@ -58,10 +64,11 @@ class FeatureFlagService {
     }
 
     try {
-      final response = await http.get(
+      final response = await _api.get(
         uri,
         headers: {'Content-Type': 'application/json'},
-      ).timeout(const Duration(seconds: AppConfig.featureFlagTimeoutSeconds));
+        timeout: const Duration(seconds: AppConfig.featureFlagTimeoutSeconds),
+      );
 
       if (response.statusCode == 200) {
         final Map<String, dynamic> remoteConfig = json.decode(response.body);

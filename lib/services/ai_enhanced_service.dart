@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/services/ai_insight_engine.dart';
+import 'package:inkroot/services/http/api_client.dart';
 
 /// 🚀 AI 功能增强服务 - 超越大厂版
 ///
@@ -12,6 +12,9 @@ import 'package:inkroot/services/ai_insight_engine.dart';
 /// 2. 📝 智能摘要生成（革命性引擎）
 /// 3. ✨ AI 内容续写（革命性引擎）
 class AIEnhancedService {
+  AIEnhancedService({ApiClient? apiClient}) : _api = apiClient ?? ApiClient();
+
+  final ApiClient _api;
   final AIInsightEngine _engine = AIInsightEngine();
 
   /// 1. 🏷️ 智能标签生成（个性化 + 上下文增强）
@@ -61,27 +64,26 @@ Flutter
 状态管理
 ''';
 
-      final response = await http
-          .post(
-            Uri.parse('$apiUrl/chat/completions'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $apiKey',
+      final response = await _api.post(
+        Uri.parse('$apiUrl/chat/completions'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $apiKey',
+        },
+        body: json.encode({
+          'model': model,
+          'messages': [
+            {
+              'role': 'system',
+              'content': '你是一个克制、准确的笔记标签顾问。优先复用用户已有标签，只输出可直接写入笔记的短标签。',
             },
-            body: json.encode({
-              'model': model,
-              'messages': [
-                {
-                  'role': 'system',
-                  'content': '你是一个克制、准确的笔记标签顾问。优先复用用户已有标签，只输出可直接写入笔记的短标签。',
-                },
-                {'role': 'user', 'content': prompt},
-              ],
-              'temperature': 0.3,
-              'max_tokens': 200,
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
+            {'role': 'user', 'content': prompt},
+          ],
+          'temperature': 0.3,
+          'max_tokens': 200,
+        }),
+        timeout: const Duration(seconds: 20),
+      );
 
       if (response.statusCode == 200) {
         final data = json.decode(utf8.decode(response.bodyBytes))

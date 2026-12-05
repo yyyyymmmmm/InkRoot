@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
 import 'package:inkroot/config/app_config.dart' as Config;
 import 'package:inkroot/models/app_config_model.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/utils/path_safety.dart';
 
 /// DeepSeek API服务
@@ -12,10 +12,12 @@ class DeepSeekApiService {
     required this.apiUrl,
     required this.apiKey,
     this.model = AppConfig.AI_MODEL_DEEPSEEK,
-  });
+    ApiClient? apiClient,
+  }) : _api = apiClient ?? ApiClient();
   final String apiUrl;
   final String apiKey;
   final String model;
+  final ApiClient _api;
 
   /// 发送聊天消息
   ///
@@ -42,14 +44,15 @@ class DeepSeekApiService {
         'stream': false,
       };
 
-      final response = await http.post(
+      final response = await _api.post(
         url,
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $apiKey',
         },
         body: jsonEncode(requestBody),
-      ).timeout(const Duration(seconds: 60));
+        timeout: const Duration(seconds: 60),
+      );
 
       if (response.statusCode == 200) {
         final data =
@@ -136,12 +139,13 @@ class DeepSeekApiService {
     try {
       final url = Uri.parse('$apiUrl/models/$model');
 
-      final response = await http.get(
+      final response = await _api.get(
         url,
         headers: {
           'Authorization': 'Bearer $apiKey',
         },
-      ).timeout(const Duration(seconds: 15));
+        timeout: const Duration(seconds: 15),
+      );
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body) as Map<String, dynamic>;

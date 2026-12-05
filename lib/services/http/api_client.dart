@@ -443,17 +443,33 @@ class ApiClient {
       case 'HEAD':
         return _client.head(uri, headers: headers);
       case 'POST':
-        return _client.post(uri,
-            headers: headers, body: body, encoding: encoding);
+        return _client.post(
+          uri,
+          headers: headers,
+          body: body,
+          encoding: encoding,
+        );
       case 'PUT':
-        return _client.put(uri,
-            headers: headers, body: body, encoding: encoding);
+        return _client.put(
+          uri,
+          headers: headers,
+          body: body,
+          encoding: encoding,
+        );
       case 'PATCH':
-        return _client.patch(uri,
-            headers: headers, body: body, encoding: encoding);
+        return _client.patch(
+          uri,
+          headers: headers,
+          body: body,
+          encoding: encoding,
+        );
       case 'DELETE':
-        return _client.delete(uri,
-            headers: headers, body: body, encoding: encoding);
+        return _client.delete(
+          uri,
+          headers: headers,
+          body: body,
+          encoding: encoding,
+        );
       default:
         throw ArgumentError('unsupported method: $method');
     }
