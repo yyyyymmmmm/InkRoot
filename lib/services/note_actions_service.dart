@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:inkroot/l10n/app_localizations_simple.dart';
 import 'package:inkroot/models/annotation_model.dart';
 import 'package:inkroot/models/note_model.dart';
@@ -32,6 +33,78 @@ import 'package:share_plus/share_plus.dart';
 /// - 详情显示
 ///
 /// 所有UI组件都通过这个服务执行笔记操作
+/// Builds the public web link for a memo. Returns null when there is no
+/// usable server URL (the old code produced `null/m/<id>`).
+String? buildMemoShareUrl(String? serverUrl, String noteId) {
+  if (serverUrl == null || serverUrl.trim().isEmpty || noteId.isEmpty) {
+    return null;
+  }
+  final base = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  return '$base/m/${Uri.encodeComponent(noteId)}';
+}
+
+/// Why a share link cannot be produced, or null when it can. Local-only
+/// notes have no server copy to link to.
+String? shareLinkBlockReason({
+  required Note note,
+  required String? serverUrl,
+  required bool isLoggedIn,
+}) {
+  if (!isLoggedIn) {
+    return '未登录服务器，无法生成分享链接';
+  }
+  if (note.id.startsWith('local_') || !note.isSynced) {
+    return '这条笔记还没同步到服务器，先同步后再分享';
+  }
+  if (buildMemoShareUrl(serverUrl, note.id) == null) {
+    return '服务器地址未配置，无法生成分享链接';
+  }
+  return null;
+}
+
+/// Whether an anonymous visitor can read this memo through the API.
+///
+/// Memos 0.30+ private mode (no instance URL configured) requires login
+/// for ordinary PUBLIC pages; only share-token links bypass it. The
+/// share-token *web* URL shape is not documented in the proto or the
+/// official sharing docs (checked 2026-12-05), so we do not fabricate
+/// one — instead we verify anonymous reachability and warn honestly.
+/// Returns true/false when the server answers definitively, null when
+/// the check itself could not complete.
+Future<bool?> verifyMemoAnonymousAccess({
+  required String serverUrl,
+  required String noteId,
+  http.Client? client,
+}) async {
+  final base = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  final effectiveClient = client ?? http.Client();
+  try {
+    for (final prefix in const ['/api/v1', '/api']) {
+      try {
+        final response = await effectiveClient.get(
+          Uri.parse(
+            '$base$prefix/memos/${Uri.encodeComponent(noteId)}',
+          ),
+          headers: const {'Accept': 'application/json'},
+        ).timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          return true;
+        }
+        if (response.statusCode == 401 || response.statusCode == 403) {
+          return false;
+        }
+      } on Object {
+        // Try the other prefix; network failure stays "unknown".
+      }
+    }
+    return null;
+  } finally {
+    if (client == null) {
+      effectiveClient.close();
+    }
+  }
+}
+
 class NoteActionsService {
   static const AiReviewService _aiReviewService = AiReviewService();
 
@@ -521,26 +594,58 @@ class NoteActionsService {
     required Note note,
     required VoidCallback onUpdated,
   }) async {
+    final appProvider = Provider.of<AppProvider>(context, listen: false);
+    final blockReason = shareLinkBlockReason(
+      note: note,
+      serverUrl: appProvider.appConfig.memosApiUrl,
+      isLoggedIn: appProvider.isLoggedIn,
+    );
+    if (blockReason != null) {
+      SnackBarUtils.showError(context, blockReason);
+      return;
+    }
     if (note.isPublic) {
       // 已经是公开状态，直接复制链接
-      _copyShareLinkDirectly(context, note);
+      await _copyShareLinkDirectly(context, note);
     } else {
       // 显示权限确认对话框
       _showPublicPermissionDialog(context, note, onUpdated);
     }
   }
 
-  /// 直接复制分享链接
-  static void _copyShareLinkDirectly(BuildContext context, Note note) {
+  /// 直接复制分享链接，并验证匿名可达性（私有模式下 PUBLIC 链接
+  /// 仍需登录，不能假报"已分享"）。
+  static Future<void> _copyShareLinkDirectly(
+    BuildContext context,
+    Note note,
+  ) async {
     final appProvider = Provider.of<AppProvider>(context, listen: false);
     final serverUrl = appProvider.appConfig.memosApiUrl;
-    final shareUrl = '$serverUrl/m/${note.id}';
+    final shareUrl = buildMemoShareUrl(serverUrl, note.id);
+    if (shareUrl == null || serverUrl == null) {
+      SnackBarUtils.showError(context, '服务器地址未配置，无法生成分享链接');
+      return;
+    }
 
-    Clipboard.setData(ClipboardData(text: shareUrl));
-    SnackBarUtils.showSuccess(
-      context,
-      AppLocalizationsSimple.of(context)?.linkCopied ?? '链接已复制到剪贴板',
+    await Clipboard.setData(ClipboardData(text: shareUrl));
+    final anonymous = await verifyMemoAnonymousAccess(
+      serverUrl: serverUrl,
+      noteId: note.id,
     );
+    if (!context.mounted) {
+      return;
+    }
+    if (anonymous == false) {
+      SnackBarUtils.showWarning(
+        context,
+        '链接已复制，但服务器处于私有模式，未登录的访客打开仍需登录',
+      );
+    } else {
+      SnackBarUtils.showSuccess(
+        context,
+        AppLocalizationsSimple.of(context)?.linkCopied ?? '链接已复制到剪贴板',
+      );
+    }
   }
 
   /// 显示公开权限确认对话框
@@ -576,7 +681,8 @@ class NoteActionsService {
         ),
         content: Text(
           AppLocalizationsSimple.of(context)?.sharePermissionMessage ??
-              '要分享此笔记，需要将其设置为公开状态。\n任何拥有链接的人都可以查看该笔记的内容。',
+              '要分享此笔记，需要将其设置为公开状态。\n任何拥有链接的人都可以查看该笔记的内容。\n'
+                  '注意：若服务器为私有模式（Memos 0.30+ 未配置实例地址），未登录访客打开链接仍需登录。',
         ),
         actions: [
           TextButton(
@@ -651,14 +757,27 @@ class NoteActionsService {
 
       if (updatedNote != null) {
         onUpdated();
-        final shareUrl = '$serverUrl/m/${updatedNote.id}';
-        unawaited(Clipboard.setData(ClipboardData(text: shareUrl)));
+        final shareUrl = buildMemoShareUrl(serverUrl, updatedNote.id);
+        if (shareUrl != null) {
+          await Clipboard.setData(ClipboardData(text: shareUrl));
+        }
+        final anonymous = await verifyMemoAnonymousAccess(
+          serverUrl: serverUrl,
+          noteId: updatedNote.id,
+        );
 
         if (context.mounted) {
-          SnackBarUtils.showSuccess(
-            context,
-            AppLocalizationsSimple.of(context)?.linkCopied ?? '链接已复制到剪贴板',
-          );
+          if (anonymous == false) {
+            SnackBarUtils.showWarning(
+              context,
+              '已设为公开并复制链接，但服务器处于私有模式，未登录的访客打开仍需登录',
+            );
+          } else {
+            SnackBarUtils.showSuccess(
+              context,
+              AppLocalizationsSimple.of(context)?.linkCopied ?? '链接已复制到剪贴板',
+            );
+          }
         }
       } else {
         if (context.mounted) {

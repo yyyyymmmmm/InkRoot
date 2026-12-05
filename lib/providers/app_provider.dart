@@ -2000,6 +2000,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       }
     } on Object catch (e) {
       debugPrint('AppProvider: 检查同步状态失败: $e');
+      _recordSyncError(e);
       // 出错时，至少确保加载了数据
       await loadNotesFromLocal();
     }

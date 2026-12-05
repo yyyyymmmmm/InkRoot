@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inkroot/config/app_config.dart';
 import 'package:inkroot/l10n/app_localizations_simple.dart';
 import 'package:inkroot/models/app_config_model.dart' as models;
+import 'package:inkroot/models/load_more_state.dart';
 import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/models/sort_order.dart';
 import 'package:inkroot/providers/app_provider.dart';
@@ -471,32 +472,22 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final appProvider = Provider.of<AppProvider>(context, listen: false);
 
-      // 🚀 使用增量同步：速度快10倍以上！
       if (appProvider.isLoggedIn && !appProvider.isLocalMode) {
-        if (kDebugMode) {
-          // 🚀 执行增量同步（静默）
-        }
-        await appProvider.refreshFromServerFast();
-
-        // 显示同步成功提示
+        // Branch on the typed result: never claim success when the sync
+        // did not run or partially failed (Issue #19 fake success).
+        final result = await appProvider.refreshFromServerFast();
         if (mounted) {
-          SnackBarUtils.showSuccess(
-            context,
-            AppLocalizationsSimple.of(context)?.syncSuccess ?? '同步成功',
-          );
+          if (result.isSuccess) {
+            SnackBarUtils.showSuccess(
+              context,
+              AppLocalizationsSimple.of(context)?.syncSuccess ?? '同步成功',
+            );
+          } else {
+            SnackBarUtils.showError(context, result.userMessage);
+          }
         }
-      }
-
-      // 🔧 移除自动 WebDAV 同步，避免干扰 UI
-      // WebDAV 同步改为在设置页面手动触发或定时自动执行
-      if (!appProvider.isWebDavEnabled) {
-        // 本地模式下重新加载本地数据
-        if (kDebugMode) {
-          // 🚀 加载本地数据（静默）
-        }
+      } else {
         await appProvider.loadNotesFromLocal();
-
-        // 显示刷新成功提示
         if (mounted) {
           SnackBarUtils.showSuccess(
             context,
@@ -1682,15 +1673,16 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // 🚀 构建加载更多指示器
+  // 构建加载更多指示器：只在真 loading 时转圈，失败给重试入口。
+  // 旧实现只要 hasMoreData 就转圈，全量刷新后页脚常亮"加载中..."。
   Widget _buildLoadMoreIndicator(AppProvider appProvider) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDarkMode
         ? AppTheme.darkTextSecondaryColor
         : AppTheme.textSecondaryColor;
+    final state = appProvider.loadMoreState;
 
-    // 如果还有更多数据，显示加载中
-    if (appProvider.hasMoreData) {
+    if (state.isLoading) {
       return Container(
         padding: const EdgeInsets.symmetric(vertical: 20),
         alignment: Alignment.center,
@@ -1712,21 +1704,41 @@ class _HomeScreenState extends State<HomeScreen>
             const SizedBox(width: 12),
             Text(
               AppLocalizationsSimple.of(context)?.loading ?? '加载中...',
-              style: TextStyle(
-                fontSize: 13,
-                color: textColor,
-              ),
+              style: TextStyle(fontSize: 13, color: textColor),
             ),
           ],
         ),
       );
     }
 
-    final loadedCount = appProvider.loadedNotesCount;
+    if (state.hasError) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        alignment: Alignment.center,
+        child: TextButton.icon(
+          onPressed: _loadMoreNotes,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: const Text('加载失败，点击重试'),
+        ),
+      );
+    }
 
-    // 没有更多数据，显示已加载全部
+    if (appProvider.hasMoreData) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        alignment: Alignment.center,
+        child: Text(
+          '上拉加载更多',
+          style: TextStyle(
+            fontSize: 12,
+            color: textColor.withValues(alpha: 0.6),
+          ),
+        ),
+      );
+    }
+
+    final loadedCount = appProvider.loadedNotesCount;
     if (loadedCount > 10) {
-      // 只有笔记数量大于10才显示
       return Container(
         padding: const EdgeInsets.symmetric(vertical: 16),
         alignment: Alignment.center,
