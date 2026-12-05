@@ -64,10 +64,11 @@ void main() {
       );
     });
 
-    test('AS-08 IP 地址 + 端口正确处理', () {
+    test('AS-08 裸私网 IP + 端口默认补 http（自部署 Memos 多为明文）', () {
+      // 旧期望 https 是 Issue #19 的成因之一：私网 http 服务器被误升 https。
       expect(
         ApiServiceFactory.normalizeApiUrl('192.168.1.100:5230'),
-        'https://192.168.1.100:5230',
+        'http://192.168.1.100:5230',
       );
     });
   });
@@ -93,11 +94,11 @@ void main() {
   // URL 边界情况
   // ─────────────────────────────────────────────────────────
   group('normalizeApiUrl — 边界情况', () {
-    test('AS-12 https:// 无主机名：末尾斜杠被移除（退化情况）', () {
-      // 'https://' → 末尾斜杠被移除 → 'https:' (退化情况，实际不会触发)
-      final result = ApiServiceFactory.normalizeApiUrl('https://');
-      // 函数不应崩溃；返回的字符串包含协议关键字
-      expect(result, contains('https'));
+    test('AS-12 https:// 无主机名抛 ApiError', () {
+      expect(
+        () => ApiServiceFactory.normalizeApiUrl('https://'),
+        throwsA(isA<ApiError>()),
+      );
     });
 
     test('AS-13 路径中有多级路径保留', () {
@@ -114,18 +115,17 @@ void main() {
       );
     });
 
-    test('AS-15 大写 HTTPS 开头不重复添加协议', () {
-      // 实际 URL 通常小写，但函数应能处理
-      const input = 'https://example.com';
-      final result = ApiServiceFactory.normalizeApiUrl(input);
-      expect(result, 'https://example.com');
+    test('AS-15 大写 scheme 归一为小写', () {
+      expect(
+        ApiServiceFactory.normalizeApiUrl('HTTPS://example.com/'),
+        'https://example.com',
+      );
     });
 
-    test('AS-16 空字符串不抛出 Error 类异常（只可能 ApiError）', () {
-      // normalizeApiUrl 对空串不会抛出，只是返回 https://
+    test('AS-16 空字符串抛 ApiError', () {
       expect(
         () => ApiServiceFactory.normalizeApiUrl(''),
-        returnsNormally,
+        throwsA(isA<ApiError>()),
       );
     });
   });
