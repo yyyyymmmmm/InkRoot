@@ -42,17 +42,17 @@ bool isCleartextServerUrl(String raw) =>
 String? validateServerUrlInput(String? value) {
   final trimmed = value?.trim() ?? '';
   if (trimmed.isEmpty) {
-    return '请填写服务器地址，例如：https://demo.memos.app 或 192.168.1.100:5230';
+    return '请填写服务器地址，例如：https://memos.example.com 或 192.168.1.100:5230';
   }
   if (trimmed.contains(RegExp(r'\s'))) {
-    return '地址格式不对，示例：https://demo.memos.app 或 192.168.1.100:5230';
+    return '地址格式不对，示例：https://memos.example.com 或 192.168.1.100:5230';
   }
   final normalized = normalizeServerUrlInput(trimmed);
   final uri = Uri.tryParse(normalized);
   if (uri == null ||
       uri.host.isEmpty ||
       (uri.scheme != 'http' && uri.scheme != 'https')) {
-    return '地址格式不对，示例：https://demo.memos.app 或 192.168.1.100:5230';
+    return '地址格式不对，示例：https://memos.example.com 或 192.168.1.100:5230';
   }
   return null;
 }
@@ -77,7 +77,6 @@ class _LoginScreenState extends State<LoginScreen>
   bool _isLoading = false;
   bool _rememberLogin = true;
   bool _obscurePassword = true;
-  bool _useCustomServer = false;
 
   // 🔔 云通知相关
   List<Announcement> _announcements = [];
@@ -260,9 +259,10 @@ class _LoginScreenState extends State<LoginScreen>
     debugPrint('LoginScreen: 加载保存的登录信息');
     final appProvider = Provider.of<AppProvider>(context, listen: false);
 
-    // 🎯 大厂标准：加载服务器选择偏好（跨页面共享）
+    // 服务器地址只认用户自己的：回填上次保存的自定义地址，
+    // 没有就留空，绝不默认连任何服务器。老版本存下的地址
+    // （含旧官方地址）作为普通自定义地址原样保留回填。
     final prefsService = appProvider.preferencesService;
-    final useCustomServer = await prefsService.getUseCustomServer();
     final customServerUrl = await prefsService.getCustomServerUrl();
 
     final savedServer = await appProvider.getSavedServer();
@@ -270,14 +270,13 @@ class _LoginScreenState extends State<LoginScreen>
     final savedPassword = await appProvider.getSavedPassword();
     final savedToken = await appProvider.getSavedToken(); // 获取保存的token
 
-    debugPrint('LoginScreen: 使用自定义服务器: $useCustomServer');
     debugPrint('LoginScreen: 自定义服务器地址: $customServerUrl');
 
     setState(() {
-      _useCustomServer = useCustomServer;
-      _serverController.text = useCustomServer && customServerUrl != null
-          ? customServerUrl
-          : AppConfig.officialMemosServer;
+      _serverController.text =
+          (customServerUrl != null && customServerUrl.isNotEmpty)
+              ? customServerUrl
+              : (savedServer ?? '');
     });
 
     if (savedUsername != null) {
@@ -300,37 +299,7 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
 
-  // 🎯 大厂标准：处理服务器选择变化（实时同步到SharedPreferences）
-  Future<void> _onServerTypeChanged(bool useCustom) async {
-    final appProvider = Provider.of<AppProvider>(context, listen: false);
-    final prefsService = appProvider.preferencesService;
-
-    if (useCustom) {
-      // 切换到自定义：显示之前保存的自定义地址，如果没有则清空
-      final savedCustomUrl = await prefsService.getCustomServerUrl();
-      setState(() {
-        _useCustomServer = true;
-        _serverController.text = (savedCustomUrl != null &&
-                savedCustomUrl != AppConfig.officialMemosServer)
-            ? savedCustomUrl
-            : ''; // 清空输入框，让用户输入
-      });
-    } else {
-      // 切换到官方：显示官方地址
-      setState(() {
-        _useCustomServer = false;
-        _serverController.text = AppConfig.officialMemosServer;
-      });
-      await prefsService.saveCustomServerUrl(AppConfig.officialMemosServer);
-    }
-
-    // 保存选择到SharedPreferences，实现跨页面同步
-    await prefsService.saveUseCustomServer(useCustom);
-
-    debugPrint('LoginScreen: 服务器选择已更改: ${useCustom ? "自定义" : "官方"}');
-  }
-
-  // 🎯 大厂标准：处理自定义服务器地址变化
+  // 处理自定义服务器地址变化
   Future<void> _onCustomServerUrlChanged(String url) async {
     // Rebuild so the cleartext warning tracks the input.
     setState(() {});
@@ -387,9 +356,7 @@ class _LoginScreenState extends State<LoginScreen>
 
     try {
       final appProvider = Provider.of<AppProvider>(context, listen: false);
-      final serverUrl = _useCustomServer
-          ? normalizeServerUrlInput(_serverController.text)
-          : AppConfig.officialMemosServer;
+      final serverUrl = normalizeServerUrlInput(_serverController.text);
       final username = _usernameController.text.trim();
       final password = _passwordController.text.trim();
 
@@ -1407,7 +1374,8 @@ class _LoginScreenState extends State<LoginScreen>
         ),
       );
 
-  // 🎯 大厂标准：服务器选择器（下拉框 + 条件显示输入框）
+  // 服务器地址：只有用户自定义服务器一个形态，默认空、
+  // 回填上次保存的地址，占位给示例。
   Widget _buildServerSection(
     Color textPrimary,
     Color textSecondary,
@@ -1417,9 +1385,8 @@ class _LoginScreenState extends State<LoginScreen>
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 服务器类型选择标题
           Text(
-            AppLocalizationsSimple.of(context)?.server ?? '服务器',
+            AppLocalizationsSimple.of(context)?.serverAddress ?? '服务器地址',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
@@ -1428,118 +1395,6 @@ class _LoginScreenState extends State<LoginScreen>
             ),
           ),
           const SizedBox(height: 8),
-
-          // 下拉选择框（官方/自定义）
-          Container(
-            decoration: BoxDecoration(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.black.withValues(alpha: 0.03),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isDarkMode
-                    ? Colors.white.withValues(alpha: 0.1)
-                    : Colors.black.withValues(alpha: 0.08),
-              ),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<bool>(
-                value: _useCustomServer,
-                isExpanded: true,
-                icon: Icon(
-                  Icons.arrow_drop_down,
-                  color: primaryColor,
-                ),
-                dropdownColor:
-                    isDarkMode ? AppTheme.darkCardColor : AppTheme.surfaceColor,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: textPrimary,
-                  fontWeight: FontWeight.w500,
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: false,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.verified_outlined,
-                          size: 20,
-                          color: primaryColor,
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              AppLocalizationsSimple.of(context)
-                                      ?.officialServer ??
-                                  '官方服务器',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
-                                color: textPrimary,
-                              ),
-                            ),
-                            Text(
-                              AppLocalizationsSimple.of(context)?.recommended ??
-                                  '推荐使用',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: true,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.dns_outlined,
-                          size: 20,
-                          color: textSecondary,
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          AppLocalizationsSimple.of(context)?.customServer ??
-                              '自定义服务器',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            color: textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    _onServerTypeChanged(value);
-                  }
-                },
-              ),
-            ),
-          ),
-
-          // 🎯 自定义服务器地址输入框（仅在选择自定义时显示）
-          if (_useCustomServer) ...[
-            const SizedBox(height: 20),
-            Text(
-              AppLocalizationsSimple.of(context)?.serverAddress ?? '服务器地址',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
             TextFormField(
               controller: _serverController,
               style: TextStyle(
@@ -1551,7 +1406,7 @@ class _LoginScreenState extends State<LoginScreen>
               onChanged: _onCustomServerUrlChanged,
               validator: validateServerUrlInput,
               decoration: InputDecoration(
-                hintText: 'https://demo.memos.app 或 192.168.1.100:5230',
+                hintText: 'https://memos.example.com 或 192.168.1.100:5230',
                 hintStyle: TextStyle(
                   color: textSecondary,
                   fontSize: 15,
@@ -1642,7 +1497,6 @@ class _LoginScreenState extends State<LoginScreen>
                 ],
               ),
             ],
-          ],
         ],
       );
 
@@ -1873,46 +1727,7 @@ class _LoginScreenState extends State<LoginScreen>
         margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         child: Column(
           children: [
-            Text(
-              AppLocalizationsSimple.of(context)?.noAccount ?? '还没有账号？',
-              style: TextStyle(
-                fontSize: 14,
-                color: textSecondary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              height: 48,
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: primaryColor,
-                  width: 1.5,
-                ),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => context.push('/register'),
-                  child: Container(
-                    alignment: Alignment.center,
-                    child: Text(
-                      AppLocalizationsSimple.of(context)?.registerNow ?? '立即注册',
-                      style: TextStyle(
-                        color: primaryColor,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
 
-            const SizedBox(height: 32),
 
             // 版本兼容性详细说明
             Container(
@@ -1950,7 +1765,7 @@ class _LoginScreenState extends State<LoginScreen>
                   const SizedBox(height: 12),
                   Text(
                     '✅ 支持常见 Memos 版本，并按检测结果选择接口\n'
-                    '☁️ 支持官方服务器和自建服务器\n'
+                    '☁️ 连接你自己的 Memos 服务器，数据在你手里\n'
                     '🔒 建议使用 HTTPS，登录凭证会保存在系统安全存储中\n'
                     '📱 登录并同步成功后，可在多个设备查看笔记',
                     style: TextStyle(
@@ -2102,7 +1917,7 @@ class _LoginScreenState extends State<LoginScreen>
                           question: '登录失败了，怎么办？',
                           answer: '请按以下步骤逐一排查：\n\n'
                               '① 检查用户名和密码是否正确（注意大小写）\n'
-                              '② 确认服务器地址填写正确，格式如 https://demo.memos.app\n'
+                              '② 确认服务器地址填写正确，格式如 https://memos.example.com\n'
                               '③ 检查手机网络是否正常，可以尝试切换 Wi-Fi / 移动网络\n'
                               '④ 如果是自建服务器，确认服务器正在运行\n\n'
                               '以上都试过还是不行？请点底部「联系客服」',
@@ -2115,10 +1930,10 @@ class _LoginScreenState extends State<LoginScreen>
                           icon: Icons.dns_outlined,
                           iconColor: accentColor,
                           question: '服务器地址填什么？',
-                          answer: '有两种选择：\n\n'
-                              '▶ 官方服务器（推荐新手）：选择「官方服务器」，直接注册账号即可使用，无需填写地址。\n\n'
-                              '▶ 自建服务器：如果您或您的团队自己搭建了 Memos 服务，选择「自定义服务器」，填入服务器完整地址，格式如：\nhttps://你的域名.com\n\n'
-                              '不知道填什么？选官方服务器就行了。',
+                          answer: 'InkRoot 连接的是你自己的 Memos 服务器，填入服务器完整地址即可，格式如：\n'
+                              'https://你的域名.com\n'
+                              '局域网自建也可以填 IP，如 192.168.1.100:5230。\n\n'
+                              '还没有服务器？先在自己的电脑、NAS 或云主机上部署 Memos，再用部署时创建的账号登录。也可以先用本地模式记录，之后再接入服务器同步。',
                           isDarkMode: isDarkMode,
                           textPrimary: textPrimary,
                           textSecondary: textSecondary,
@@ -2127,10 +1942,10 @@ class _LoginScreenState extends State<LoginScreen>
                         _buildFAQItem(
                           icon: Icons.person_add_outlined,
                           iconColor: primaryColor,
-                          question: '还没有账号，怎么注册？',
-                          answer: '点击登录页面下方的「立即注册」按钮，填写用户名和密码即可完成注册。\n\n'
-                              '注意：用户名注册后不能更改，请提前想好。\n\n'
-                              '注册后可以用该账号登录官方服务器；自部署服务器请以你的服务器规则为准。',
+                          question: '还没有账号，怎么办？',
+                          answer: '账号在你的 Memos 服务器上创建，不在 App 里注册。\n\n'
+                              '自己部署的服务器：首次打开服务器网页时创建的管理员账号即可登录；给家人朋友开账号，在服务器后台添加用户。\n'
+                              '用的是别人提供的服务器：请联系服务器管理员为你开通账号。',
                           isDarkMode: isDarkMode,
                           textPrimary: textPrimary,
                           textSecondary: textSecondary,
@@ -2140,9 +1955,8 @@ class _LoginScreenState extends State<LoginScreen>
                           icon: Icons.lock_reset_outlined,
                           iconColor: Colors.red.shade400,
                           question: '忘记密码怎么找回？',
-                          answer: '由于 Memos 目前不支持通过邮件找回密码，请按以下方式处理：\n\n'
-                              '• 使用官方服务器：请联系客服，我们会协助您重置\n'
-                              '• 使用自建服务器：请联系您的服务器管理员，由管理员在后台重置密码\n\n'
+                          answer: 'InkRoot 没有找回密码功能，密码由你的 Memos 服务器保管。\n\n'
+                              '请联系服务器管理员，由管理员在后台为你重置密码；服务器是你自己部署的，用管理员账号登录服务器后台即可重置。\n\n'
                               '建议平时开启「记住密码」功能，下次打开 App 会自动登录，不用重新输入。',
                           isDarkMode: isDarkMode,
                           textPrimary: textPrimary,
