@@ -8,6 +8,40 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:uuid/uuid.dart';
+
+/// Whitelisted sort orders for paged queries. A raw orderBy string is a
+/// SQL injection surface, so callers pick from this enum only.
+enum NotesOrderBy {
+  createdAtDesc('createdAt DESC'),
+  createdAtAsc('createdAt ASC'),
+  updatedAtDesc('updatedAt DESC'),
+  updatedAtAsc('updatedAt ASC');
+
+  const NotesOrderBy(this.sql);
+  final String sql;
+}
+
+/// Import outcome counts: imported / failed (unparseable or write error)
+/// / skipped (already exists and overwrite was off). Partial imports must
+/// never be reported as a single success number.
+class ImportResult {
+  const ImportResult({
+    required this.imported,
+    required this.failed,
+    required this.skipped,
+  });
+
+  final int imported;
+  final int failed;
+  final int skipped;
+
+  int get total => imported + failed + skipped;
+
+  @override
+  String toString() =>
+      'ImportResult(imported: $imported, failed: $failed, skipped: $skipped)';
+}
 
 class DatabaseService {
   factory DatabaseService() => _instance;
@@ -51,6 +85,8 @@ class DatabaseService {
         : await getDatabasesPath();
     final path = join(dbPath, AppConfig.databaseName);
 
+    await _backupBeforeMigration(path);
+
     return openDatabase(
       path,
       version: schemaVersion,
@@ -60,7 +96,60 @@ class DatabaseService {
       onCreate: (Database db, int version) => createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) =>
           upgradeSchema(db, oldVersion: oldVersion, newVersion: newVersion),
+      // Downgrading (older build opening a newer DB) must not wipe data:
+      // extra columns are harmless to older code, so just ensure the
+      // tables it expects still exist.
+      onDowngrade: (db, oldVersion, newVersion) =>
+          downgradeSchema(db, oldVersion: oldVersion, newVersion: newVersion),
     );
+  }
+
+  /// Copies the DB file aside before a schema upgrade so a bad migration
+  /// is recoverable. Best-effort: backup failure never blocks startup.
+  Future<void> _backupBeforeMigration(String path) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) {
+        return;
+      }
+      final probe = await databaseFactory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(readOnly: true),
+      );
+      final int currentVersion;
+      try {
+        currentVersion = await probe.getVersion();
+      } finally {
+        await probe.close();
+      }
+      await backupDatabaseFileIfNeeded(
+        path,
+        currentVersion: currentVersion,
+        targetVersion: schemaVersion,
+      );
+    } on Object catch (e) {
+      debugPrint('DatabaseService: pre-migration backup skipped: $e');
+    }
+  }
+
+  /// File-level backup used before migration. Returns the backup path,
+  /// or null when no backup was needed/possible.
+  @visibleForTesting
+  static Future<String?> backupDatabaseFileIfNeeded(
+    String path, {
+    required int currentVersion,
+    required int targetVersion,
+  }) async {
+    if (currentVersion <= 0 || currentVersion >= targetVersion) {
+      return null;
+    }
+    final file = File(path);
+    if (!await file.exists()) {
+      return null;
+    }
+    final backupPath = '$path.v$currentVersion.bak';
+    await file.copy(backupPath);
+    return backupPath;
   }
 
   Future<String> _desktopDatabaseDirectory() async {
@@ -79,7 +168,7 @@ class DatabaseService {
   static Future<void> createSchema(Database db) async {
     // notes
     await db.execute('''
-      CREATE TABLE notes(
+      CREATE TABLE IF NOT EXISTS notes(
         id TEXT PRIMARY KEY,
         content TEXT NOT NULL,
         createdAt TEXT NOT NULL,
@@ -101,7 +190,7 @@ class DatabaseService {
 
     // reminder_notifications
     await db.execute('''
-      CREATE TABLE reminder_notifications(
+      CREATE TABLE IF NOT EXISTS reminder_notifications(
         id TEXT PRIMARY KEY,
         note_id TEXT NOT NULL,
         note_title TEXT NOT NULL,
@@ -115,82 +204,102 @@ class DatabaseService {
     ''');
 
     await db.execute('''
-      CREATE INDEX idx_reminder_triggered_at ON reminder_notifications(triggered_at)
+      CREATE INDEX IF NOT EXISTS idx_reminder_triggered_at ON reminder_notifications(triggered_at)
     ''');
     await db.execute('''
-      CREATE INDEX idx_reminder_note_id ON reminder_notifications(note_id)
+      CREATE INDEX IF NOT EXISTS idx_reminder_note_id ON reminder_notifications(note_id)
     ''');
   }
 
   /// Upgrades an existing DB to the latest schema.
+  ///
+  /// Idempotent: every column add is guarded by PRAGMA table_info, so
+  /// re-running (partially applied migration, restored backup, version
+  /// skew) never throws "duplicate column" and bricks startup.
   static Future<void> upgradeSchema(
     Database db, {
     required int oldVersion,
     required int newVersion,
   }) async {
-    if (oldVersion < 1) {
-      await db.execute(
-        'ALTER TABLE notes ADD COLUMN is_synced INTEGER DEFAULT 0',
-      );
-      await db.execute(
-        'ALTER TABLE notes ADD COLUMN isPinned INTEGER DEFAULT 0',
-      );
-      await db.execute(
-        'ALTER TABLE notes ADD COLUMN visibility TEXT DEFAULT "PRIVATE"',
-      );
+    if (!await _tableExists(db, 'notes')) {
+      await createSchema(db);
+      return;
     }
-    if (oldVersion < 2) {
-      await db.execute(
-        'ALTER TABLE notes ADD COLUMN resourceList TEXT DEFAULT "[]"',
-      );
+    // Column -> definition, in the order versions introduced them.
+    const columns = <String, String>{
+      'is_synced': 'INTEGER DEFAULT 0',
+      'isPinned': 'INTEGER DEFAULT 0',
+      'visibility': "TEXT DEFAULT 'PRIVATE'",
+      'resourceList': "TEXT DEFAULT '[]'",
+      'relations': "TEXT DEFAULT '[]'",
+      'reminder_time': 'TEXT',
+      'rowStatus': "TEXT DEFAULT 'NORMAL'",
+      'last_sync_time': 'TEXT',
+      'annotations': "TEXT DEFAULT '[]'",
+      'displayTime': 'TEXT',
+      'tags': 'TEXT',
+      'creator': 'TEXT',
+    };
+    final existing = await _columnNames(db, 'notes');
+    for (final entry in columns.entries) {
+      if (!existing.contains(entry.key)) {
+        await db.execute(
+          'ALTER TABLE notes ADD COLUMN ${entry.key} ${entry.value}',
+        );
+      }
     }
-    if (oldVersion < 3) {
-      await db.execute(
-        'ALTER TABLE notes ADD COLUMN relations TEXT DEFAULT "[]"',
-      );
-    }
-    if (oldVersion < 4) {
-      await db.execute('ALTER TABLE notes ADD COLUMN reminder_time TEXT');
-    }
-    if (oldVersion < 7) {
-      // v7: WebDAV last sync time
-      await db.execute('ALTER TABLE notes ADD COLUMN last_sync_time TEXT');
-    }
-    if (oldVersion < 5) {
-      // v5: reminder_notifications
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS reminder_notifications(
-          id TEXT PRIMARY KEY,
-          note_id TEXT NOT NULL,
-          note_title TEXT NOT NULL,
-          note_content TEXT NOT NULL,
-          reminder_time TEXT NOT NULL,
-          triggered_at TEXT NOT NULL,
-          is_read INTEGER DEFAULT 0,
-          is_clicked INTEGER DEFAULT 0,
-          FOREIGN KEY (note_id) REFERENCES notes (id) ON DELETE CASCADE
-        )
-      ''');
+    await _ensureReminderTable(db);
+  }
 
-      await db.execute('''
-        CREATE INDEX IF NOT EXISTS idx_reminder_triggered_at ON reminder_notifications(triggered_at)
-      ''');
-      await db.execute('''
-        CREATE INDEX IF NOT EXISTS idx_reminder_note_id ON reminder_notifications(note_id)
-      ''');
+  /// Downgrade path: keep all data. Newer columns/tables are left in
+  /// place (older code ignores them); only ensure expected tables exist.
+  static Future<void> downgradeSchema(
+    Database db, {
+    required int oldVersion,
+    required int newVersion,
+  }) async {
+    if (!await _tableExists(db, 'notes')) {
+      await createSchema(db);
+      return;
     }
-    if (oldVersion < 6) {
-      // v6: rowStatus
-      await db.execute(
-        'ALTER TABLE notes ADD COLUMN rowStatus TEXT DEFAULT "NORMAL"',
-      );
-    }
-    if (oldVersion < 8) {
-      // v8: annotations
-      await db.execute(
-        'ALTER TABLE notes ADD COLUMN annotations TEXT DEFAULT "[]"',
-      );
-    }
+    await _ensureReminderTable(db);
+  }
+
+  static Future<bool> _tableExists(DatabaseExecutor db, String table) async {
+    final rows = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+      [table],
+    );
+    return rows.isNotEmpty;
+  }
+
+  static Future<Set<String>> _columnNames(DatabaseExecutor db, String table) async {
+    final rows = await db.rawQuery('PRAGMA table_info($table)');
+    return rows.map((r) => r['name']?.toString() ?? '').toSet();
+  }
+
+  static Future<void> _ensureReminderTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS reminder_notifications(
+        id TEXT PRIMARY KEY,
+        note_id TEXT NOT NULL,
+        note_title TEXT NOT NULL,
+        note_content TEXT NOT NULL,
+        reminder_time TEXT NOT NULL,
+        triggered_at TEXT NOT NULL,
+        is_read INTEGER DEFAULT 0,
+        is_clicked INTEGER DEFAULT 0,
+        FOREIGN KEY (note_id) REFERENCES notes (id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_reminder_triggered_at '
+      'ON reminder_notifications(triggered_at)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_reminder_note_id '
+      'ON reminder_notifications(note_id)',
+    );
   }
 
   // 保存笔记到数据库
@@ -238,14 +347,14 @@ class DatabaseService {
   Future<List<Note>> getNotesPaged({
     int page = 0,
     int pageSize = 50,
-    String? orderBy,
+    NotesOrderBy orderBy = NotesOrderBy.createdAtDesc,
   }) async {
     final db = await database;
     final offset = page * pageSize;
 
     final List<Map<String, dynamic>> maps = await db.query(
       'notes',
-      orderBy: orderBy ?? 'createdAt DESC',
+      orderBy: orderBy.sql,
       limit: pageSize,
       offset: offset,
     );
@@ -288,18 +397,57 @@ class DatabaseService {
     return List.generate(maps.length, (i) => Note.fromMap(maps[i]));
   }
 
-  // 更新笔记的服务器ID
+  /// 更新笔记的服务器ID，并把提醒外键一并迁移。
+  ///
+  /// reminder_notifications.note_id references notes(id) without
+  /// ON UPDATE CASCADE, so renaming the primary key in place violates
+  /// the FK (or orphans reminders when FK enforcement is off). Instead:
+  /// insert the row under the server ID, move reminders, delete the old
+  /// row — all in one transaction.
   Future<void> updateNoteServerId(String localId, String serverId) async {
+    if (localId == serverId) {
+      await markNoteSynced(localId);
+      return;
+    }
     final db = await database;
-    await db.update(
-      'notes',
-      {
-        'id': serverId,
-        'is_synced': 1,
-      },
-      where: 'id = ?',
-      whereArgs: [localId],
-    );
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'notes',
+        where: 'id = ?',
+        whereArgs: [localId],
+      );
+      if (rows.isEmpty) {
+        return;
+      }
+      final existing = await txn.query(
+        'notes',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [serverId],
+      );
+      if (existing.isEmpty) {
+        final moved = Map<String, dynamic>.of(rows.first)
+          ..['id'] = serverId
+          ..['is_synced'] = 1;
+        await txn.insert('notes', moved);
+      } else {
+        await txn.update(
+          'notes',
+          {'is_synced': 1},
+          where: 'id = ?',
+          whereArgs: [serverId],
+        );
+      }
+      if (await _tableExists(txn, 'reminder_notifications')) {
+        await txn.update(
+          'reminder_notifications',
+          {'note_id': serverId},
+          where: 'note_id = ?',
+          whereArgs: [localId],
+        );
+      }
+      await txn.delete('notes', where: 'id = ?', whereArgs: [localId]);
+    });
   }
 
   // 标记笔记为已同步
@@ -425,13 +573,18 @@ class DatabaseService {
   static String _normalizeCreator(String creator) =>
       creator.startsWith('users/') ? creator.substring(6) : creator;
 
+  static String _escapeLike(String value) => value
+      .replaceAll(r'\', r'\\')
+      .replaceAll('%', r'\%')
+      .replaceAll('_', r'\_');
+
   // 按标签获取笔记
   Future<List<Note>> getNotesByTag(String tag) async {
     final db = await database;
     final List<Map<String, dynamic>> maps = await db.query(
       'notes',
-      where: 'tags LIKE ?',
-      whereArgs: ['%$tag%'],
+      where: r"tags LIKE ? ESCAPE '\'",
+      whereArgs: ['%${_escapeLike(tag)}%'],
     );
 
     return maps.map(Note.fromMap).toList();
@@ -445,10 +598,10 @@ class DatabaseService {
     }
 
     final db = await database;
-    final pattern = '%$normalizedQuery%';
+    final pattern = '%${_escapeLike(normalizedQuery)}%';
     final List<Map<String, dynamic>> maps = await db.query(
       'notes',
-      where: 'content LIKE ? OR tags LIKE ?',
+      where: r"content LIKE ? ESCAPE '\' OR tags LIKE ? ESCAPE '\'",
       whereArgs: [pattern, pattern],
       orderBy: 'createdAt DESC',
     );
@@ -508,45 +661,86 @@ class DatabaseService {
     return buffer.toString();
   }
 
-  // 导入JSON格式的笔记
+  // 导入JSON格式的笔记（兼容旧签名，只返回成功数）
   Future<int> importNotesFromJson(
     String jsonData, {
     bool overwriteExisting = false,
     bool asNewNotes = true,
-  }) async {
-    try {
-      final Map<String, dynamic> data = jsonDecode(jsonData);
-      if (!data.containsKey('notes') || data['notes'] is! List) {
-        throw Exception('Invalid backup file format'); // 无效的备份文件格式
-      }
-
-      final List<dynamic> jsonNotes = data['notes'];
-      final notes = <Note>[];
-
-      for (final item in jsonNotes) {
-        if (item is Map<String, dynamic>) {
-          try {
-            final note = Note.fromJson(item);
-            notes.add(note);
-          } on Object catch (e) {
-            debugPrint('解析笔记失败: $e');
-          }
-        }
-      }
-
-      return await _importNotes(
-        notes,
+  }) async =>
+      (await importNotesFromJsonWithReport(
+        jsonData,
         overwriteExisting: overwriteExisting,
         asNewNotes: asNewNotes,
-      );
+      ))
+          .imported;
+
+  /// 导入JSON并返回三数汇总（成功/失败/跳过），部分失败不再静默。
+  Future<ImportResult> importNotesFromJsonWithReport(
+    String jsonData, {
+    bool overwriteExisting = false,
+    bool asNewNotes = true,
+  }) async {
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(jsonData) as Map<String, dynamic>;
     } on Object catch (e) {
-      debugPrint('导入JSON笔记失败: $e');
       throw Exception('导入JSON笔记失败: $e');
     }
+    if (data['notes'] is! List) {
+      throw Exception('Invalid backup file format');
+    }
+
+    final jsonNotes = data['notes'] as List<dynamic>;
+    final notes = <Note>[];
+    var parseFailed = 0;
+    for (final item in jsonNotes) {
+      if (item is Map<String, dynamic>) {
+        try {
+          final note = Note.fromJson(item);
+          if (note.id.isEmpty) {
+            // Corrupt entry: Note.fromJson tolerates missing ids for API
+            // shapes, but a backup entry without an id is not importable.
+            parseFailed++;
+            continue;
+          }
+          notes.add(note);
+        } on Object catch (e) {
+          parseFailed++;
+          debugPrint('解析笔记失败: $e');
+        }
+      } else {
+        parseFailed++;
+      }
+    }
+
+    final result = await _importNotes(
+      notes,
+      overwriteExisting: overwriteExisting,
+      asNewNotes: asNewNotes,
+    );
+    return ImportResult(
+      imported: result.imported,
+      failed: result.failed + parseFailed,
+      skipped: result.skipped,
+    );
   }
 
-  // 导入Markdown格式的笔记
+  // 导入Markdown格式的笔记（兼容旧签名）
   Future<int> importNotesFromMarkdown(
+    List<String> markdownFiles,
+    List<String> contents, {
+    bool overwriteExisting = false,
+    bool asNewNotes = true,
+  }) async =>
+      (await importNotesFromMarkdownWithReport(
+        markdownFiles,
+        contents,
+        overwriteExisting: overwriteExisting,
+        asNewNotes: asNewNotes,
+      ))
+          .imported;
+
+  Future<ImportResult> importNotesFromMarkdownWithReport(
     List<String> markdownFiles,
     List<String> contents, {
     bool overwriteExisting = false,
@@ -570,7 +764,7 @@ class DatabaseService {
 
       notes.add(
         Note(
-          id: 'local_${DateTime.now().millisecondsSinceEpoch}_$i',
+          id: 'local_${const Uuid().v4()}',
           content: content,
           createdAt: importedAt,
           updatedAt: importedAt,
@@ -586,8 +780,22 @@ class DatabaseService {
     );
   }
 
-  // 导入纯文本格式的笔记
+  // 导入纯文本格式的笔记（兼容旧签名）
   Future<int> importNotesFromText(
+    List<String> textFiles,
+    List<String> contents, {
+    bool overwriteExisting = false,
+    bool asNewNotes = true,
+  }) async =>
+      (await importNotesFromTextWithReport(
+        textFiles,
+        contents,
+        overwriteExisting: overwriteExisting,
+        asNewNotes: asNewNotes,
+      ))
+          .imported;
+
+  Future<ImportResult> importNotesFromTextWithReport(
     List<String> textFiles,
     List<String> contents, {
     bool overwriteExisting = false,
@@ -612,7 +820,7 @@ class DatabaseService {
 
       notes.add(
         Note(
-          id: 'local_${DateTime.now().millisecondsSinceEpoch}_$i',
+          id: 'local_${const Uuid().v4()}',
           content: content,
           createdAt: importedAt,
           updatedAt: importedAt,
@@ -664,7 +872,7 @@ class DatabaseService {
       ...metadata,
       'id': metadata['id']?.toString().isNotEmpty ?? false
           ? metadata['id']
-          : 'local_${DateTime.now().millisecondsSinceEpoch}_$index',
+          : 'local_${const Uuid().v4()}',
       'content': body,
     };
 
@@ -723,14 +931,16 @@ class DatabaseService {
         DateTime.tryParse(value.replaceFirst(' ', 'T'));
   }
 
-  // 内部方法：导入笔记通用逻辑
-  Future<int> _importNotes(
+  // 内部方法：导入笔记通用逻辑，返回三数汇总
+  Future<ImportResult> _importNotes(
     List<Note> notes, {
     bool overwriteExisting = false,
     bool asNewNotes = true,
   }) async {
     final db = await database;
     var imported = 0;
+    var failed = 0;
+    var skipped = 0;
 
     await db.transaction((txn) async {
       for (final note in notes) {
@@ -738,7 +948,7 @@ class DatabaseService {
           if (asNewNotes) {
             // 作为新笔记导入，使用新ID
             final newNote = note.copyWith(
-              id: 'local_${DateTime.now().millisecondsSinceEpoch}_$imported',
+              id: 'local_${const Uuid().v4()}',
               isSynced: false,
               relations: const [],
               clearLastSyncTime: true,
@@ -795,15 +1005,22 @@ class DatabaseService {
                 conflictAlgorithm: ConflictAlgorithm.replace,
               );
               imported++;
+            } else {
+              skipped++;
             }
           }
         } on Object catch (e) {
+          failed++;
           debugPrint('导入单条笔记失败: $e');
         }
       }
     });
 
-    return imported;
+    return ImportResult(
+      imported: imported,
+      failed: failed,
+      skipped: skipped,
+    );
   }
 
   // 批量更新笔记（增量同步专用）
