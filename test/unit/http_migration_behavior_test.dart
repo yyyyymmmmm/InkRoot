@@ -222,7 +222,7 @@ void main() {
     await expectLater(service.exists('/x'), throwsA(isA<Exception>()));
     await expectLater(
       service.initialize(
-        WebDavConfig(serverUrl: '', username: '', password: ''),
+        const WebDavConfig(),
       ),
       throwsA(isA<Exception>()),
     );
