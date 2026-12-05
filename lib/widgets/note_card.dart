@@ -672,9 +672,8 @@ class _NoteCardState extends State<NoteCard>
   // 🔥 在缓存中查找图片（通过路径片段匹配）
   Future<File?> _findImageInCache(String imagePath) async {
     try {
-      // 尝试多个可能的服务器URL前缀
+      // 无服务器地址可用时只能猜本机地址查缓存
       final possibleUrls = [
-        'https://memos.didichou.site$imagePath',
         'http://localhost$imagePath',
       ];
 
