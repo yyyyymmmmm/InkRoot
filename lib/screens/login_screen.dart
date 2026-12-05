@@ -9,68 +9,28 @@ import 'package:inkroot/models/announcement_model.dart';
 import 'package:inkroot/providers/app_provider.dart';
 import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/utils/responsive_utils.dart';
+import 'package:inkroot/utils/server_url.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:provider/provider.dart';
 
-/// Normalizes a user-typed Memos server address.
+/// Normalizes a user-typed Memos server address via the single
+/// normalization entry point in `utils/server_url.dart` (bare private
+/// IP/localhost defaults to http, public hosts to https, sub-paths and
+/// IPv6 preserved, trailing slashes/query/fragment dropped).
 ///
-/// Accepts bare `192.168.1.100:5230`, `localhost:5230`, `[::1]:5230`,
-/// sub-paths and any-case schemes. Bare private/local addresses default
-/// to http (self-hosted Memos on a LAN rarely has a certificate); bare
-/// public hosts default to https. Trailing slashes, query and fragment
-/// are dropped.
-///
-/// NOTE for merge: this is the local fallback until the API layer's
-/// single normalization entry point lands; expected signature there is
-/// `ApiServiceFactory.normalizeApiUrl(String) -> String` with the same
-/// private-IP http default, after which this helper should delegate.
+/// Returns the trimmed input (trailing slashes stripped) when it cannot
+/// be normalized, so form validation can report the problem instead of
+/// this helper throwing during build.
 String normalizeServerUrlInput(String raw) {
-  var value = raw.trim();
-  if (value.isEmpty) {
-    return value;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return trimmed;
   }
-  final schemeMatch = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(value);
-  if (schemeMatch == null) {
-    final hostPart = value.split('/').first;
-    final host = hostPart.startsWith('[')
-        ? hostPart.substring(0, hostPart.indexOf(']') + 1)
-        : hostPart.split(':').first;
-    value = '${_isPrivateOrLocalHost(host) ? 'http' : 'https'}://$value';
+  try {
+    return normalizeServerUrl(trimmed).url;
+  } on FormatException {
+    return trimmed.replaceAll(RegExp(r'/+$'), '');
   }
-  final uri = Uri.tryParse(value);
-  if (uri == null || uri.host.isEmpty) {
-    return value.replaceAll(RegExp(r'/+$'), '');
-  }
-  final path = uri.path.replaceAll(RegExp(r'/+$'), '');
-  return Uri(
-    scheme: uri.scheme.toLowerCase(),
-    userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
-    host: uri.host,
-    port: uri.hasPort ? uri.port : null,
-    path: path.isEmpty ? null : path,
-  ).toString();
-}
-
-bool _isPrivateOrLocalHost(String host) {
-  final h = host.toLowerCase().replaceAll(RegExp(r'^\[|\]$'), '');
-  if (h == 'localhost' || h.endsWith('.local') || h == '::1') {
-    return true;
-  }
-  final parts = h.split('.');
-  if (parts.length == 4) {
-    final octets = parts.map(int.tryParse).toList();
-    if (octets.every((o) => o != null && o >= 0 && o <= 255)) {
-      final a = octets[0]!;
-      final b = octets[1]!;
-      return a == 10 ||
-          a == 127 ||
-          (a == 172 && b >= 16 && b <= 31) ||
-          (a == 192 && b == 168) ||
-          (a == 169 && b == 254);
-    }
-  }
-  // IPv6 unique-local / link-local.
-  return h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
 }
 
 /// True when the (normalized) address would send credentials in cleartext.

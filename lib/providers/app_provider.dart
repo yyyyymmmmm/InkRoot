@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http; // 添加http包
 import 'package:inkroot/config/app_config.dart' as Config;
 import 'package:inkroot/models/annotation_model.dart'; // ✅ 新增：批注模型
 import 'package:inkroot/models/announcement_model.dart';
@@ -1247,7 +1246,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   }
 
   bool _isLocalOnlyNoteId(String id) =>
-      id.startsWith('local_') || id.contains('-');
+      MemosApiServiceFixed.isLocalMemoId(id);
 
   List<Note> _excludePendingDeletedNotes(List<Note> notes) {
     if (_pendingDeleteIds.isEmpty) {
@@ -1615,116 +1614,76 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
     try {
       debugPrint('AppProvider: 尝试注册账号 - URL: $serverUrl, 用户名: $username');
 
-      // 规范化URL（确保末尾没有斜杠）
-      final normalizedUrl = serverUrl.endsWith('/')
-          ? serverUrl.substring(0, serverUrl.length - 1)
-          : serverUrl;
-
+      final normalizedUrl = ApiServiceFactory.normalizeApiUrl(serverUrl);
       debugPrint('AppProvider: 规范化后的URL: $normalizedUrl');
 
-      // 调用注册API
-      final response = await http.post(
-        Uri.parse('$normalizedUrl/api/v1/auth/signup'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode({
-          'username': username,
-          'password': password,
-        }),
+      // 注册端点按服务器版本分档（现代版 POST {prefix}/users，
+      // 旧版回退 /api/v1/auth/signup），由 API 层统一处理。
+      await MemosApiServiceFixed(baseUrl: normalizedUrl).register(
+        username: username,
+        password: password,
       );
 
-      debugPrint('AppProvider: 注册API响应状态: ${response.statusCode}');
-
-      if (response.statusCode == 200) {
-        debugPrint('AppProvider: 注册成功，尝试自动登录');
-
-        // 注册成功后自动登录
-        final loginResult = await loginWithPassword(
-          serverUrl,
-          username,
-          password,
-          remember: remember,
-        );
-
-        if (loginResult.$1) {
-          debugPrint('AppProvider: 注册并登录成功');
-          return (true, null);
-        } else {
-          debugPrint('AppProvider: 注册成功但自动登录失败: ${loginResult.$2}');
-          return (false, '注册成功，请手动登录');
-        }
-      } else {
-        final errorData = jsonDecode(response.body) as Map<String, dynamic>;
-        final serverMessage = errorData['message']?.toString() ?? '';
-        String userFriendlyMessage;
-
-        // 根据HTTP状态码和服务器消息提供用户友好的错误提示
-        switch (response.statusCode) {
-          case 400:
-            if (serverMessage.toLowerCase().contains('invalid username')) {
-              userFriendlyMessage = '用户名格式不正确\n只能包含字母、数字、下划线和连字符';
-            } else if (serverMessage.toLowerCase().contains('username') &&
-                serverMessage.toLowerCase().contains('exists')) {
-              userFriendlyMessage = '用户名已存在，请选择其他用户名';
-            } else if (serverMessage.toLowerCase().contains('password')) {
-              userFriendlyMessage = '密码不符合要求，请重新设置';
-            } else if (serverMessage
-                .toLowerCase()
-                .contains('failed to create user')) {
-              userFriendlyMessage = '创建用户失败，用户名可能已存在';
-            } else {
-              userFriendlyMessage = '注册信息有误，请检查后重试';
-            }
-            break;
-          case 401:
-            if (serverMessage.toLowerCase().contains('signup is disabled') ||
-                serverMessage.toLowerCase().contains('disallow')) {
-              userFriendlyMessage = '该服务器已禁用用户注册功能\n请联系管理员或使用现有账号登录';
-            } else if (serverMessage
-                .toLowerCase()
-                .contains('password login is deactivated')) {
-              userFriendlyMessage = '该服务器已禁用密码登录功能\n请联系管理员';
-            } else {
-              userFriendlyMessage = '注册功能已被管理员禁用，请联系管理员';
-            }
-            break;
-          case 403:
-            userFriendlyMessage = '注册功能已被管理员禁用，请联系管理员';
-            break;
-          case 409:
-            userFriendlyMessage = '用户名已被占用，请选择其他用户名';
-            break;
-          case 429:
-            userFriendlyMessage = '注册请求过于频繁，请稍后再试';
-            break;
-          case 500:
-            if (serverMessage.toLowerCase().contains('failed to create user')) {
-              userFriendlyMessage = '创建用户失败，可能是用户名已存在或服务器配置问题';
-            } else if (serverMessage
-                .toLowerCase()
-                .contains('failed to generate password hash')) {
-              userFriendlyMessage = '密码处理失败，请重新尝试';
-            } else {
-              userFriendlyMessage = '服务器内部错误，请稍后重试或联系管理员';
-            }
-            break;
-          case 503:
-            userFriendlyMessage = '服务器暂时不可用，请稍后重试';
-            break;
-          default:
-            userFriendlyMessage = '注册失败，请检查网络连接和服务器地址';
-        }
-
-        debugPrint('AppProvider: 注册失败: $serverMessage');
-        return (false, userFriendlyMessage);
+      debugPrint('AppProvider: 注册成功，尝试自动登录');
+      final loginResult = await loginWithPassword(
+        serverUrl,
+        username,
+        password,
+        remember: remember,
+      );
+      if (loginResult.$1) {
+        debugPrint('AppProvider: 注册并登录成功');
+        return (true, null);
       }
+      debugPrint('AppProvider: 注册成功但自动登录失败: ${loginResult.$2}');
+      return (false, '注册成功，请手动登录');
+    } on MemosApiException catch (e) {
+      debugPrint('AppProvider: 注册失败: $e');
+      final serverMessage = e.message;
+      final lower = serverMessage.toLowerCase();
+      final String userFriendlyMessage;
+      switch (e.statusCode) {
+        case 400:
+          if (lower.contains('invalid username')) {
+            userFriendlyMessage = '用户名格式不正确\n只能包含字母、数字、下划线和连字符';
+          } else if (lower.contains('username') && lower.contains('exists')) {
+            userFriendlyMessage = '用户名已存在，请选择其他用户名';
+          } else if (lower.contains('password')) {
+            userFriendlyMessage = '密码不符合要求，请重新设置';
+          } else if (lower.contains('failed to create user')) {
+            userFriendlyMessage = '创建用户失败，用户名可能已存在';
+          } else {
+            userFriendlyMessage = '注册信息有误，请检查后重试';
+          }
+        case 401:
+          if (lower.contains('password login is deactivated')) {
+            userFriendlyMessage = '该服务器已禁用密码登录功能\n请联系管理员';
+          } else {
+            userFriendlyMessage = '注册功能已被管理员禁用，请联系管理员';
+          }
+        case 403:
+          userFriendlyMessage = '注册功能已被管理员禁用，请联系管理员';
+        case 409:
+          userFriendlyMessage = '用户名已被占用，请选择其他用户名';
+        case 429:
+          userFriendlyMessage = '注册请求过于频繁，请稍后再试';
+        case 500:
+          if (lower.contains('failed to create user')) {
+            userFriendlyMessage = '创建用户失败，可能是用户名已存在或服务器配置问题';
+          } else if (lower.contains('failed to generate password hash')) {
+            userFriendlyMessage = '密码处理失败，请重新尝试';
+          } else {
+            userFriendlyMessage = '服务器内部错误，请稍后重试或联系管理员';
+          }
+        case 503:
+          userFriendlyMessage = '服务器暂时不可用，请稍后重试';
+        default:
+          userFriendlyMessage = '注册失败，请检查网络连接和服务器地址';
+      }
+      return (false, userFriendlyMessage);
     } on Object catch (e) {
       debugPrint('AppProvider: 注册异常: $e');
-      String userFriendlyMessage;
-
-      // 根据异常类型提供用户友好的错误提示
+      final String userFriendlyMessage;
       if (e.toString().contains('SocketException') ||
           e.toString().contains('NetworkException')) {
         userFriendlyMessage = '网络连接失败，请检查网络设置';
@@ -1739,7 +1698,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       } else {
         userFriendlyMessage = '注册失败，请检查服务器地址和网络连接';
       }
-
       return (false, userFriendlyMessage);
     }
   }
