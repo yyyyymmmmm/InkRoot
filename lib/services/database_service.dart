@@ -13,11 +13,22 @@ class DatabaseService {
   factory DatabaseService() => _instance;
 
   DatabaseService._internal();
+
+  /// Test seam: wraps an already-open [Database] (e.g. in-memory ffi)
+  /// instead of the on-device singleton database.
+  @visibleForTesting
+  DatabaseService.forTesting(Database database) : _testDatabase = database;
+
   static final DatabaseService _instance = DatabaseService._internal();
   static Database? _database;
   static bool _ffiInitialized = false;
+  Database? _testDatabase;
 
   Future<Database> get database async {
+    final testDatabase = _testDatabase;
+    if (testDatabase != null) {
+      return testDatabase;
+    }
     if (_database != null) {
       return _database!;
     }
@@ -343,19 +354,76 @@ class DatabaseService {
     });
   }
 
-  /// 删除服务器已不存在的本地已同步笔记（安全清理，不影响未同步数据）
-  Future<void> deleteSyncedNotesNotIn(List<String> serverIds) async {
-    if (serverIds.isEmpty) {
-      return;
+  /// 删除服务器已不存在的本地已同步笔记（安全清理，不影响未同步数据）。
+  ///
+  /// Guards:
+  /// - An empty [serverIds] deletes nothing unless [allowEmptyRemote] is
+  ///   set explicitly: an empty-but-200 response (schema drift, proxy
+  ///   shell page) must not wipe the local library.
+  /// - When [accountCreator] is given (e.g. `users/1`), only rows owned
+  ///   by that account are eligible, so switching server/account never
+  ///   deletes the previous account's synced notes.
+  /// - Archived rows are exempt; archiving is a visibility state, not a
+  ///   deletion signal.
+  /// - Deletion is chunked, so libraries larger than SQLite's variable
+  ///   limit do not throw.
+  ///
+  /// Returns the number of rows deleted.
+  Future<int> deleteSyncedNotesNotIn(
+    List<String> serverIds, {
+    String? accountCreator,
+    bool allowEmptyRemote = false,
+  }) async {
+    if (serverIds.isEmpty && !allowEmptyRemote) {
+      return 0;
     }
     final db = await database;
-    final placeholders = List.filled(serverIds.length, '?').join(',');
-    await db.delete(
+    final serverIdSet = serverIds.toSet();
+    final rows = await db.query(
       'notes',
-      where: 'is_synced = 1 AND id NOT IN ($placeholders)',
-      whereArgs: serverIds,
+      columns: ['id', 'creator', 'rowStatus'],
+      where: 'is_synced = 1',
     );
+
+    final toDelete = <String>[];
+    for (final row in rows) {
+      final id = row['id']?.toString() ?? '';
+      if (id.isEmpty || serverIdSet.contains(id)) {
+        continue;
+      }
+      final rowStatus = row['rowStatus']?.toString() ?? 'NORMAL';
+      if (rowStatus.toUpperCase().contains('ARCHIVED')) {
+        continue;
+      }
+      if (accountCreator != null &&
+          !_sameCreator(row['creator']?.toString() ?? '', accountCreator)) {
+        continue;
+      }
+      toDelete.add(id);
+    }
+
+    var deleted = 0;
+    const chunkSize = 400;
+    for (var i = 0; i < toDelete.length; i += chunkSize) {
+      final chunk = toDelete.sublist(
+        i,
+        i + chunkSize > toDelete.length ? toDelete.length : i + chunkSize,
+      );
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      deleted += await db.delete(
+        'notes',
+        where: 'id IN ($placeholders)',
+        whereArgs: chunk,
+      );
+    }
+    return deleted;
   }
+
+  static bool _sameCreator(String a, String b) =>
+      _normalizeCreator(a) == _normalizeCreator(b);
+
+  static String _normalizeCreator(String creator) =>
+      creator.startsWith('users/') ? creator.substring(6) : creator;
 
   // 按标签获取笔记
   Future<List<Note>> getNotesByTag(String tag) async {

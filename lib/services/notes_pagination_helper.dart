@@ -75,8 +75,20 @@ NotesPaginationState applyLoadMoreFailure(NotesPaginationState state) =>
     );
 
 NotesPaginationState endLoadAttempt(NotesPaginationState state) {
-  if (state.loadMoreState == LoadMoreState.noMore) {
+  // Terminal/attention states survive the attempt so the footer can show
+  // "no more" or a retry affordance instead of spinning forever.
+  if (state.loadMoreState == LoadMoreState.noMore ||
+      state.loadMoreState == LoadMoreState.failed ||
+      state.loadMoreState == LoadMoreState.error) {
     return state;
   }
   return state.copyWith(loadMoreState: LoadMoreState.idle);
 }
+
+/// State after a full local load: everything is already in memory, so
+/// there is never "more" to fetch and the footer must not spin.
+NotesPaginationState applyFullLoadResult() => const NotesPaginationState(
+      currentPage: 0,
+      hasMoreData: false,
+      loadMoreState: LoadMoreState.noMore,
+    );
