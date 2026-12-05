@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/services/memos_api_service_fixed.dart';
 import 'package:inkroot/utils/server_url.dart';
 import 'package:path/path.dart' as path;
@@ -14,11 +15,14 @@ class MemosResourceService {
     required String baseUrl,
     this.token,
     this.serverVersion,
-    this.uploadTimeout = const Duration(seconds: 120),
-  }) : baseUrl = _normalizeOrRaw(baseUrl);
+    this.uploadTimeout = ApiTimeouts.upload,
+    ApiClient? apiClient,
+  })  : baseUrl = _normalizeOrRaw(baseUrl),
+        _api = apiClient ?? ApiClient();
 
   final String baseUrl;
   final Duration uploadTimeout;
+  final ApiClient _api;
 
   static String _normalizeOrRaw(String url) {
     try {
@@ -157,16 +161,15 @@ class MemosResourceService {
     };
 
     debugPrint('MemosResourceService: 发送 attachment 上传请求到 $uri');
-    final response = await http
-        .post(
-          uri,
-          headers: {
-            ..._getHeaders(),
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(uploadTimeout);
+    final response = await _api.post(
+      uri,
+      headers: {
+        ..._getHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode(body),
+      timeout: uploadTimeout,
+    );
     if (response.statusCode == 200 || response.statusCode == 201) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     }

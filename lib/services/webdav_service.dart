@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:inkroot/models/webdav_config.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
 
 /// WebDAV 请求失败（带 HTTP 状态码）。
@@ -79,10 +80,12 @@ class WebDavService {
       password: config.password,
     );
 
-    // 设置超时
-    _client!.setConnectTimeout(30000);
-    _client!.setSendTimeout(30000);
-    _client!.setReceiveTimeout(30000);
+    // 超时与统一底座 standard 档对齐。WebDAV 协议走 webdav_client
+    // （Dio），不经 ApiClient 管线；错误已由 WebDavException 类型化。
+    final timeoutMs = ApiTimeouts.standard.inMilliseconds;
+    _client!.setConnectTimeout(timeoutMs);
+    _client!.setSendTimeout(timeoutMs);
+    _client!.setReceiveTimeout(timeoutMs);
   }
 
   /// 测试连接

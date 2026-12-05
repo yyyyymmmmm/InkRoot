@@ -76,16 +76,24 @@ sealed class ApiException implements Exception {
 }
 
 /// 网络层失败（DNS、连接拒绝、TLS、连接中断等）。
-class ApiNetworkException extends ApiException {
-  const ApiNetworkException(super.message, {super.cause});
+/// 实现 [http.ClientException] 以兼容存量 catch 口径。
+class ApiNetworkException extends ApiException implements http.ClientException {
+  const ApiNetworkException(super.message, {super.cause, this.uri});
+
+  @override
+  final Uri? uri;
 
   @override
   String get name => 'ApiNetworkException';
 }
 
 /// 请求超时（单次尝试超过 timeout）。
-class ApiTimeoutException extends ApiException {
-  const ApiTimeoutException(super.message, {super.cause});
+/// 实现 [TimeoutException] 以兼容存量 catch 口径。
+class ApiTimeoutException extends ApiException implements TimeoutException {
+  const ApiTimeoutException(super.message, {super.cause, this.duration});
+
+  @override
+  final Duration? duration;
 
   @override
   String get name => 'ApiTimeoutException';
@@ -126,13 +134,30 @@ class ApiClient {
     this.authTokenProvider,
     this.logger,
     ApiSleeper? sleeper,
-  })  : _client = client ?? http.Client(),
-        _ownsClient = client == null,
+  })  : _injectedClient = client,
         _sleep = sleeper ?? Future<void>.delayed;
 
-  final http.Client _client;
-  final bool _ownsClient;
+  final http.Client? _injectedClient;
   final ApiSleeper _sleep;
+
+  // 未注入时按 zone 解析 client：生产环境 zone 恒定，复用同一
+  // client 保连接池；测试用 http.runWithClient 换 zone 注入
+  // MockClient 时能正确命中（构造时捕获会绕过 zone 注入）。
+  Zone? _clientZone;
+  http.Client? _zoneClient;
+
+  http.Client get _client {
+    final injected = _injectedClient;
+    if (injected != null) {
+      return injected;
+    }
+    if (_zoneClient == null || _clientZone != Zone.current) {
+      _zoneClient?.close();
+      _clientZone = Zone.current;
+      _zoneClient = http.Client();
+    }
+    return _zoneClient!;
+  }
 
   final Duration defaultTimeout;
   final ApiRetryPolicy retryPolicy;
@@ -170,8 +195,10 @@ class ApiClient {
   };
 
   void close() {
-    if (_ownsClient) {
-      _client.close();
+    if (_injectedClient == null) {
+      _zoneClient?.close();
+      _zoneClient = null;
+      _clientZone = null;
     }
   }
 
@@ -342,6 +369,7 @@ class ApiClient {
           '$upperMethod ${redactUri(uri)} 超时'
           '（${effectiveTimeout.inSeconds}s）',
           cause: e,
+          duration: effectiveTimeout,
         );
         if (canRetry && attempt < policy.maxAttempts) {
           _log('↻ ${error.message} attempt $attempt/${policy.maxAttempts}');
@@ -354,6 +382,7 @@ class ApiClient {
         final error = ApiNetworkException(
           '$upperMethod ${redactUri(uri)} 网络失败: ${e.message}',
           cause: e,
+          uri: uri,
         );
         if (canRetry && attempt < policy.maxAttempts) {
           _log('↻ ${error.message} attempt $attempt/${policy.maxAttempts}');
@@ -366,6 +395,7 @@ class ApiClient {
         final error = ApiNetworkException(
           '$upperMethod ${redactUri(uri)} 网络失败: ${e.message}',
           cause: e,
+          uri: uri,
         );
         if (canRetry && attempt < policy.maxAttempts) {
           _log('↻ ${error.message} attempt $attempt/${policy.maxAttempts}');
