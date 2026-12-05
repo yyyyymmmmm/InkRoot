@@ -7,9 +7,9 @@ import 'package:inkroot/services/database_service.dart';
 import 'package:inkroot/services/webdav_service.dart';
 import 'package:inkroot/services/webdav_sync_engine.dart';
 
-Note _note(String id, {String content = 'hello'}) {
+Note _note(String id, {String? content}) {
   final now = DateTime(2026, 1, 1);
-  return Note(id: id, content: content, createdAt: now, updatedAt: now);
+  return Note(id: id, content: content ?? 'hello', createdAt: now, updatedAt: now);
 }
 
 class _FakeDb implements DatabaseService {
@@ -63,6 +63,7 @@ class _FakeWebDav extends WebDavService {
   Future<String> downloadFile(String remotePath) async {
     final error = downloadError;
     if (error != null) {
+      // ignore: only_throw_errors
       throw error;
     }
     return remoteContent ?? '';

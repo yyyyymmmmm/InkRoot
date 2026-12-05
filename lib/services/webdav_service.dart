@@ -29,7 +29,9 @@ int? webDavStatusCodeOf(Object error) {
   }
   try {
     final dynamic dynamicError = error;
+    // ignore: avoid_dynamic_calls
     final dynamic response = dynamicError.response;
+    // ignore: avoid_dynamic_calls
     final dynamic statusCode = response?.statusCode;
     if (statusCode is int) {
       return statusCode;
