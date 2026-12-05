@@ -8,7 +8,7 @@ import 'package:inkroot/services/webdav_service.dart';
 import 'package:inkroot/services/webdav_sync_engine.dart';
 
 Note _note(String id, {String? content}) {
-  final now = DateTime(2026, 1, 1);
+  final now = DateTime(2026, 2, 3);
   return Note(id: id, content: content ?? 'hello', createdAt: now, updatedAt: now);
 }
 
