@@ -293,8 +293,8 @@ class LegalDocumentScreen extends StatelessWidget {
         _LegalSection(
           title: isZh ? '你的控制权' : 'Your Control',
           content: isZh
-              ? '你可以在应用中导出、删除和迁移笔记，也可以随时关闭同步、AI、通知等功能。你可以在“设置 - 账号与数据删除”中删除本机数据，或通过 ${AppConfig.accountDeletionUrl} 发起官方服务器账号删除。自部署或第三方服务中的数据，需要到对应服务中删除。卸载应用可能会删除本地数据，请先自行备份重要内容。'
-              : 'You can export, delete, and migrate notes in the app, and may disable sync, AI, notifications, and related features at any time. You can delete local data in Settings > Account and Data Deletion, or request official server account deletion at ${AppConfig.accountDeletionUrl}. Data in self-hosted or third-party services must be deleted in those services. Uninstalling the app may remove local data, so back up important content first.',
+              ? '你可以在应用中导出、删除和迁移笔记，也可以随时关闭同步、AI、通知等功能。你可以在“设置 - 账号与数据删除”中删除本机数据，账号在你自己的 Memos 服务器上创建与删除，App 不持有你的账号；服务器端数据需到对应服务器中删除，说明见 ${AppConfig.accountDeletionUrl}。卸载应用可能会删除本地数据，请先自行备份重要内容。'
+              : 'You can export, delete, and migrate notes in the app, and may disable sync, AI, notifications, and related features at any time. You can delete local data in Settings > Account and Data Deletion, Your account lives on your own Memos server and must be deleted there; see ${AppConfig.accountDeletionUrl} for guidance. Uninstalling the app may remove local data, so back up important content first.',
         ),
         _LegalSection(
           title: isZh ? '联系我们' : 'Contact',
@@ -333,8 +333,8 @@ class LegalDocumentScreen extends StatelessWidget {
         _LegalSection(
           title: isZh ? '账号与数据删除' : 'Account and Data Deletion',
           content: isZh
-              ? '你可以在“设置 - 账号与数据删除”中删除本机数据。官方服务器账号删除需通过 ${AppConfig.accountDeletionUrl} 发起申请并完成身份确认。自部署 Memos、WebDAV、AI 或其他第三方服务中的账号和数据，应在对应服务中处理。'
-              : 'You can delete local data in Settings > Account and Data Deletion. Official server account deletion must be requested at ${AppConfig.accountDeletionUrl} with identity confirmation. Accounts and data in self-hosted Memos, WebDAV, AI, or other third-party services must be handled in those services.',
+              ? '你可以在“设置 - 账号与数据删除”中删除本机数据。账号在你自己的 Memos 服务器上创建与删除，App 不持有账号；自部署 Memos、WebDAV、AI 或其他第三方服务中的账号和数据，应在对应服务中处理，说明见 ${AppConfig.accountDeletionUrl}。'
+              : 'You can delete local data in Settings > Account and Data Deletion. Your account is created and deleted on your own Memos server; the app does not hold accounts. Accounts and data in self-hosted Memos, WebDAV, AI, or other third-party services must be handled in those services; see ${AppConfig.accountDeletionUrl}.',
         ),
         _LegalSection(
           title: isZh ? '免责声明' : 'Disclaimer',

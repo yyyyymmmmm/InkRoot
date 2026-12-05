@@ -1003,50 +1003,6 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
                 ),
               ),
 
-              const SizedBox(height: 12),
-
-              // 注册按钮（次按钮）
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: OutlinedButton(
-                  onPressed: () => _navigateToRegister(context),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: theme.primaryColor,
-                    side: BorderSide(color: theme.primaryColor, width: 1.5),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.person_add, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppLocalizationsSimple.of(context)?.register ?? '注册新账号',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // 提示文案
-              Text(
-                AppLocalizationsSimple.of(context)?.agreeToTermsAndPrivacy ??
-                    '注册即表示同意用户协议和隐私政策',
-                style: TextStyle(
-                  fontSize: 12,
-                  color:
-                      theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.5),
-                ),
-              ),
             ],
           ),
         ),
@@ -1107,11 +1063,6 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
   // 跳转到登录页（使用GoRouter）
   void _navigateToLogin(BuildContext context) {
     context.go('/login');
-  }
-
-  // 跳转到注册页（使用GoRouter）
-  void _navigateToRegister(BuildContext context) {
-    context.push('/register');
   }
 
   // 默认头像

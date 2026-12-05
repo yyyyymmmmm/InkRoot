@@ -265,13 +265,30 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
 
-    // Server type is a dropdown: open it, then pick 自定义服务器.
-    await tester.tap(find.byType(DropdownButton<bool>));
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('自定义服务器').last);
-    await tester.pump(const Duration(milliseconds: 400));
-
+    // Custom-server-only login: no official/custom selector, the
+    // server field is always visible and starts empty (no default
+    // server is ever pre-filled or silently connected to).
+    expect(find.byType(DropdownButton<bool>), findsNothing);
+    expect(find.text('官方服务器'), findsNothing);
+    expect(find.text('立即注册'), findsNothing);
     final fields = find.byType(TextFormField);
+    final serverField = tester.widget<TextFormField>(fields.at(0));
+    expect(serverField.controller?.text ?? '', isEmpty);
+
+    // Empty server address cannot log in: validation error, no attempt.
+    await tester.enterText(fields.at(1), 'alice');
+    await tester.enterText(fields.at(2), 'secret');
+    await tester.pump(const Duration(milliseconds: 100));
+    final loginButtonEmpty = find.text('登录');
+    await tester.ensureVisible(loginButtonEmpty);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(loginButtonEmpty);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.ensureVisible(fields.at(0));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(provider.attempts, 0);
+    expect(find.textContaining('请填写服务器地址'), findsOneWidget);
+
     await tester.enterText(fields.at(0), '192.168.1.100:5230');
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('http 明文'), findsOneWidget);
@@ -294,6 +311,43 @@ void main() {
     await tester.tap(loginButton);
     await tester.pump(const Duration(milliseconds: 400));
     expect(provider.attempts, 2);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => db.close());
+  });
+
+  testWidgets('login: saved custom server address is refilled',
+      (tester) async {
+    sqfliteFfiInit();
+    SharedPreferences.setMockInitialValues({
+      'custom_server_url': 'https://memos.example.com',
+    });
+    late final Database db;
+    late final _FakeLoginProvider provider;
+    await tester.runAsync(() async {
+      db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      await DatabaseService.createSchema(db);
+      provider = _FakeLoginProvider(
+        databaseService: DatabaseService.forTesting(db),
+        preferencesService: PreferencesService.forTesting(_FakeSecureStorage()),
+      );
+    });
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: const MaterialApp(home: LoginScreen()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final fields = find.byType(TextFormField);
+    final serverField = tester.widget<TextFormField>(fields.at(0));
+    expect(serverField.controller?.text, 'https://memos.example.com');
+    expect(provider.attempts, 0);
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => db.close());

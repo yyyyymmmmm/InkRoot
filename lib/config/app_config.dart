@@ -50,9 +50,6 @@ class AppConfig {
 
   // ==================== 服务器配置 ====================
 
-  /// 官方Memos服务器地址
-  static const String officialMemosServer = 'https://memos.didichou.site';
-
   /// 远程配置（更新检查 + 公告）双源，国内优先：
   /// 主源 jsDelivr CDN（国内有节点），备源 GitHub raw。
   /// 配置本体是仓内 config/remote-config.json，改完推 main 即生效；

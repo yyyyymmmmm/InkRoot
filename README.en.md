@@ -1,6 +1,6 @@
 # InkRoot
 
-InkRoot is a cross-platform note-taking app for personal knowledge capture. It works local-first and can also connect to the official server or a self-hosted Memos server for sync. The app supports Memos-compatible Markdown, images, tags, reminders, search, WebDAV backup, import/export, system sharing, widgets, and optional AI-assisted writing.
+InkRoot is a cross-platform note-taking app for personal knowledge capture. It works local-first and can also connect to your own self-hosted Memos server for sync (accounts are created on the server; the app has no sign-up). The app supports Memos-compatible Markdown, images, tags, reminders, search, WebDAV backup, import/export, system sharing, widgets, and optional AI-assisted writing.
 
 [Latest release](https://github.com/yyyyymmmmm/InkRoot/releases/latest) · [Issues](https://github.com/yyyyymmmmm/InkRoot/issues) · [中文](README.md)
 
@@ -36,7 +36,7 @@ Highlights:
 
 ## Features
 
-- Local notes, official server sync, and self-hosted Memos sync.
+- Local notes and self-hosted Memos sync.
 - Markdown rendering, todos, links, images, and tags.
 - Hierarchical tags such as `#work/projectA`.
 - Full-text search, pinning, reminders, and random review.

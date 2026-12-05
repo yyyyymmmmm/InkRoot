@@ -35,8 +35,7 @@ class PreferencesService {
   static const String _iflytekApiSecretSecureKey = 'iflytek_api_secret';
   static const String _webDavPasswordSecureKey = 'webdav_password';
 
-  // 🎯 大厂标准：服务器选择偏好（登录/注册页共享）
-  static const String _useCustomServerKey = 'use_custom_server';
+  // 用户自定义 Memos 服务器地址（登录页回填）
   static const String _customServerUrlKey = 'custom_server_url';
 
   // 🔒 安全存储配置：卸载时自动清除数据（符合银行App标准）
@@ -437,23 +436,7 @@ class PreferencesService {
   Future<void> deleteWebDavPassword() async =>
       _storage.delete(key: _webDavPasswordSecureKey);
 
-  // ========================================
-  // 🎯 大厂标准：服务器选择偏好管理（登录/注册页共享）
-  // ========================================
-
-  /// 保存是否使用自定义服务器的偏好
-  Future<void> saveUseCustomServer(bool useCustom) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_useCustomServerKey, useCustom);
-  }
-
-  /// 获取是否使用自定义服务器的偏好
-  Future<bool> getUseCustomServer() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_useCustomServerKey) ?? false;
-  }
-
-  /// 保存自定义服务器地址
+  /// 保存用户自定义服务器地址
   Future<void> saveCustomServerUrl(String url) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_customServerUrlKey, url);
