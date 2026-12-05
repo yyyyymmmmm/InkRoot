@@ -80,7 +80,7 @@ void main() {
 
   group('isTrustedUpdateUrl', () {
     test('https 自有域名与本仓 GitHub 发布页放行', () {
-      expect(isTrustedUpdateUrl('https://api.didichou.site/app.apk'), isTrue);
+      expect(isTrustedUpdateUrl('https://downloads.didichou.site/app.apk'), isTrue);
       expect(isTrustedUpdateUrl('https://didichou.site/app.apk'), isTrue);
       expect(
         isTrustedUpdateUrl(
@@ -91,7 +91,7 @@ void main() {
     });
 
     test('http、仿冒域名、他人仓库拒绝', () {
-      expect(isTrustedUpdateUrl('http://api.didichou.site/app.apk'), isFalse);
+      expect(isTrustedUpdateUrl('http://downloads.didichou.site/app.apk'), isFalse);
       expect(
         isTrustedUpdateUrl('https://didichou.site.evil.com/app.apk'),
         isFalse,

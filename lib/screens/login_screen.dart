@@ -184,16 +184,6 @@ class _LoginScreenState extends State<LoginScreen>
 
   /// 加载云通知（使用 AppProvider 的公告数据）
   Future<void> _loadAnnouncements() async {
-    if (!AppConfig.enableCloudVerification) {
-      if (mounted) {
-        setState(() {
-          _announcements = [];
-          _isLoadingAnnouncements = false;
-        });
-      }
-      return;
-    }
-
     try {
       final appProvider = Provider.of<AppProvider>(context, listen: false);
 

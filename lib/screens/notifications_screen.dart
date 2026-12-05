@@ -75,8 +75,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       final systemNotifications = <UnifiedNotification>[];
 
       for (final announcement in announcements) {
-        // 🔥 关键修复：使用云公告内容作为ID，与标记已读时保持一致
-        final actualId = appProvider.cloudNotice?.appGg ?? announcement.id;
+        // 公告 id 即内容派生的稳定已读标识
+        final actualId = announcement.id;
         final isRead = await appProvider.isAnnouncementRead(actualId);
         systemNotifications.add(
           UnifiedNotification.fromAnnouncement(
@@ -1172,8 +1172,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                           // 🔥 标记为已读
                           final appProvider =
                               Provider.of<AppProvider>(context, listen: false);
-                          final actualId =
-                              appProvider.cloudNotice?.appGg ?? announcement.id;
+                          final actualId = announcement.id;
                           await appProvider.markAnnouncementAsRead(actualId);
 
                           // 🎯 刷新未读数量
