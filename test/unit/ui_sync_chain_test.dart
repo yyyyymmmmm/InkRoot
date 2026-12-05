@@ -62,7 +62,7 @@ class _FakeSecureStorage extends FlutterSecureStorage {
 
 class _FakeLoginProvider extends AppProvider {
   _FakeLoginProvider(
-      {required super.databaseService, required super.preferencesService});
+      {required super.databaseService, required super.preferencesService,});
   String? capturedServerUrl;
   int attempts = 0;
   @override
@@ -156,17 +156,17 @@ void main() {
   group('login server URL (item 6)', () {
     test('bare private IP:port normalizes to http', () {
       expect(normalizeServerUrlInput('192.168.1.100:5230'),
-          'http://192.168.1.100:5230');
+          'http://192.168.1.100:5230',);
       expect(
-          normalizeServerUrlInput('localhost:5230'), 'http://localhost:5230');
+          normalizeServerUrlInput('localhost:5230'), 'http://localhost:5230',);
       expect(normalizeServerUrlInput('[::1]:5230'), 'http://[::1]:5230');
     });
 
     test('bare public host defaults to https, path kept, slashes trimmed', () {
       expect(normalizeServerUrlInput('memos.example.com/memos///'),
-          'https://memos.example.com/memos');
+          'https://memos.example.com/memos',);
       expect(normalizeServerUrlInput('HTTP://192.168.1.100:5230/'),
-          'http://192.168.1.100:5230');
+          'http://192.168.1.100:5230',);
     });
 
     test('validator accepts http IP, rejects empty/garbage', () {
@@ -187,20 +187,20 @@ void main() {
       expect(buildMemoShareUrl(null, 'abc'), isNull);
       expect(buildMemoShareUrl('', 'abc'), isNull);
       expect(
-          buildMemoShareUrl('http://h:5230/', 'a/b'), 'http://h:5230/m/a%2Fb');
+          buildMemoShareUrl('http://h:5230/', 'a/b'), 'http://h:5230/m/a%2Fb',);
     });
 
     test('block reasons: logged out, local note, no server', () {
       expect(
         shareLinkBlockReason(
-            note: _note(), serverUrl: 'http://h', isLoggedIn: false),
+            note: _note(), serverUrl: 'http://h', isLoggedIn: false,),
         isNotNull,
       );
       expect(
         shareLinkBlockReason(
             note: _note(id: 'local_1', synced: false),
             serverUrl: 'http://h',
-            isLoggedIn: true),
+            isLoggedIn: true,),
         isNotNull,
       );
       expect(
@@ -209,7 +209,7 @@ void main() {
       );
       expect(
         shareLinkBlockReason(
-            note: _note(), serverUrl: 'http://h', isLoggedIn: true),
+            note: _note(), serverUrl: 'http://h', isLoggedIn: true,),
         isNull,
       );
     });

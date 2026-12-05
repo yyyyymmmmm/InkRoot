@@ -146,7 +146,7 @@ Note makeNote({
   String rowStatus = 'NORMAL',
   DateTime? updatedAt,
 }) {
-  final now = updatedAt ?? DateTime(2026, 1, 1);
+  final now = updatedAt ?? DateTime(2026);
   return Note(
     id: id,
     content: content,
@@ -205,7 +205,6 @@ void main() {
         user: user,
         appConfig: AppConfig(
           memosApiUrl: 'http://192.168.1.100:5230',
-          isLocalMode: false,
         ),
       );
 
@@ -254,7 +253,7 @@ void main() {
         databaseService: databaseService,
         preferencesService: preferencesService,
         user: loggedInUser(),
-        appConfig: AppConfig(isLocalMode: false),
+        appConfig: AppConfig(),
       );
       await expectLater(
         provider.refreshFromServerFast(),
@@ -298,7 +297,7 @@ void main() {
 
     test('delayed sync UI reset does not clear a newer sync', () async {
       final api = FakeMemosApi(
-        memosResponse: const {'memos': <dynamic>[], 'isComplete': true},
+        
       );
       final provider = makeProvider(api: api, user: loggedInUser());
 
@@ -323,7 +322,7 @@ void main() {
         makeNote(id: 'srv2', isSynced: true, creator: 'users/1'),
       ]);
       final api = FakeMemosApi(
-        memosResponse: const {'memos': <dynamic>[], 'isComplete': true},
+        
       );
       final provider = makeProvider(api: api, user: loggedInUser());
 
@@ -339,14 +338,14 @@ void main() {
   group('token lifecycle', () {
     test('AppConfig.copyWith can clear lastToken with explicit null', () {
       final config = AppConfig(lastToken: 'tok');
-      final cleared = config.copyWith(lastToken: null, updateLastToken: true);
+      final cleared = config.copyWith(updateLastToken: true);
       expect(cleared.lastToken, isNull);
       // Omitting the argument keeps the old value.
       expect(config.copyWith().lastToken, 'tok');
     });
 
     test('saveUser with remember=false does not persist token', () async {
-      await preferencesService.saveUser(loggedInUser(), remember: false);
+      await preferencesService.saveUser(loggedInUser());
       expect(await preferencesService.getSavedToken(), isNull);
       final stored = await preferencesService.getUser();
       expect(stored?.token, isNull);
@@ -408,7 +407,6 @@ void main() {
         appConfig: AppConfig(
           memosApiUrl: 'http://192.168.1.100:5230',
           lastToken: 'tok',
-          rememberLogin: false,
           aiApiKey: 'ai-key',
         ),
       );

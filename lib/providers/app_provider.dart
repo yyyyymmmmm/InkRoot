@@ -2303,7 +2303,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         isLocalMode: true,
         rememberLogin: rememberLogin,
         autoLogin: false,
-        lastToken: null,
         updateLastToken: true,
         lastUsername: rememberLogin ? _appConfig.lastUsername : null,
         updateLastUsername: true,
@@ -3823,7 +3822,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         _user = null;
         _appConfig = _appConfig.copyWith(
           autoLogin: false,
-          lastToken: null,
           updateLastToken: true,
         );
         await _preferencesService.saveAppConfig(_appConfig);
@@ -3840,7 +3838,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
         _user = null;
         _appConfig = _appConfig.copyWith(
           autoLogin: false,
-          lastToken: null,
           updateLastToken: true,
         );
         await _preferencesService.saveAppConfig(_appConfig);
@@ -4034,7 +4031,6 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
       _appConfig = _appConfig.copyWith(
         isLocalMode: true,
         autoLogin: false, // 禁用自动登录
-        lastToken: null,
         updateLastToken: true,
       );
       await _preferencesService.saveAppConfig(_appConfig);

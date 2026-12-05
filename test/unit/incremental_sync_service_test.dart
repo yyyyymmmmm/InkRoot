@@ -21,9 +21,8 @@ class FakeApi extends MemosApiServiceFixed {
 
 Map<String, dynamic> memoJson({
   required String id,
-  String content = 'server note',
+  required DateTime updatedAt, String content = 'server note',
   String state = 'NORMAL',
-  required DateTime updatedAt,
 }) =>
     {
       'name': 'memos/$id',
@@ -42,7 +41,7 @@ Note localNote({
   String creator = 'local',
   DateTime? updatedAt,
 }) {
-  final t = updatedAt ?? DateTime(2026, 1, 1);
+  final t = updatedAt ?? DateTime(2026);
   return Note(
     id: id,
     content: 'local $id',
@@ -84,16 +83,16 @@ void main() {
     ]);
     final api = FakeApi({
       'memos': [
-        memoJson(id: 'srv1', updatedAt: DateTime(2026, 2, 1)),
+        memoJson(id: 'srv1', updatedAt: DateTime(2026, 2)),
         memoJson(
           id: 'arch-me',
           state: 'ARCHIVED',
-          updatedAt: DateTime(2026, 2, 1),
+          updatedAt: DateTime(2026, 2),
         ),
         memoJson(
           id: 'arch-new',
           state: 'ARCHIVED',
-          updatedAt: DateTime(2026, 2, 1),
+          updatedAt: DateTime(2026, 2),
         ),
       ],
       'isComplete': true,
@@ -123,14 +122,14 @@ void main() {
 
   test('upload failure is counted, local edit not overwritten', () async {
     await databaseService.saveNote(
-      localNote(id: 'srv1', isSynced: false, creator: 'users/1'),
+      localNote(id: 'srv1', creator: 'users/1'),
     );
     final api = FakeApi({
       'memos': [
         memoJson(
           id: 'srv1',
           content: 'server version',
-          updatedAt: DateTime(2026, 3, 1),
+          updatedAt: DateTime(2026, 3),
         ),
       ],
       'isComplete': true,
@@ -154,7 +153,7 @@ void main() {
       () async {
     final api = FakeApi({
       'memos': [
-        memoJson(id: 'srv1', updatedAt: DateTime(2026, 2, 1)),
+        memoJson(id: 'srv1', updatedAt: DateTime(2026, 2)),
       ],
       'isComplete': true,
     });
@@ -171,8 +170,8 @@ void main() {
     // watermark this was permanently skipped.
     api.response = {
       'memos': [
-        memoJson(id: 'srv1', updatedAt: DateTime(2026, 2, 1)),
-        memoJson(id: 'srv-old', updatedAt: DateTime(2025, 1, 1)),
+        memoJson(id: 'srv1', updatedAt: DateTime(2026, 2)),
+        memoJson(id: 'srv-old', updatedAt: DateTime(2025)),
       ],
       'isComplete': true,
     };

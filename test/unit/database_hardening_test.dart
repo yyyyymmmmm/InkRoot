@@ -17,7 +17,7 @@ Note makeNote({
   String rowStatus = 'NORMAL',
   List<String> tags = const [],
 }) {
-  final now = DateTime(2026, 1, 1);
+  final now = DateTime(2026);
   return Note(
     id: id,
     content: content,
@@ -235,7 +235,6 @@ void main() {
       final result = await service.importNotesFromJsonWithReport(
         payload,
         asNewNotes: false,
-        overwriteExisting: false,
       );
 
       expect(result.imported, 1);
@@ -287,7 +286,7 @@ void main() {
     test('getNotesPaged orderBy whitelist sorts both ways', () async {
       final db = await openDb();
       final service = DatabaseService.forTesting(db);
-      final base = DateTime(2026, 1, 1);
+      final base = DateTime(2026);
       await service.saveNotes([
         Note(
           id: 'old',
