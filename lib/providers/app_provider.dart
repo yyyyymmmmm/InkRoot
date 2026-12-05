@@ -1,3 +1,30 @@
+/// AppProvider: application state hub (ChangeNotifier).
+///
+/// The class body in this file intentionally keeps only:
+/// - constructor injection seams (database/preferences/api/user/config),
+/// - all mutable state fields, grouped by domain,
+/// - getters and notifyListeners/dispose overrides,
+/// - members that must stay virtual: loginWithPassword (subclassed in
+///   tests) and the NotificationAppProviderBridge interface methods
+///   (refreshUnreadAnnouncementsCount, cancelNoteReminder),
+/// - initializeApp orchestration.
+///
+/// Domain method bodies live in extension part files in this library:
+/// - app_provider_auth.part.dart          login/register/logout/account
+/// - app_provider_notes_loading.part.dart loading/pagination/sort/tags
+/// - app_provider_notes_crud.part.dart    note create/update/delete
+/// - app_provider_sync_domain.part.dart   sync state machine
+/// - app_provider_sync.part.dart          fetch/sync-with-server (pre-existing)
+/// - app_provider_integrations.part.dart  WebDAV + Notion
+/// - app_provider_reminders.part.dart     reminders/notifications
+/// - app_provider_misc.part.dart          prefs/theme/announcements/cloud/widget
+///
+/// Extensions in the same library keep private-state access,
+/// notifyListeners timing and every existing call site unchanged.
+/// Next step toward true modules: move each domain's fields into its
+/// own ChangeNotifier behind this facade, one domain at a time.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
