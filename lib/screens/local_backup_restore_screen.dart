@@ -1,9 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,13 +10,14 @@ import 'package:inkroot/l10n/app_localizations_simple.dart';
 import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/providers/app_provider.dart';
 import 'package:inkroot/services/database_service.dart';
+import 'package:inkroot/services/encrypted_backup.dart';
 import 'package:inkroot/services/preferences_service.dart';
 import 'package:inkroot/themes/app_theme.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:pointycastle/export.dart' as pc;
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -35,23 +34,17 @@ class _DecodedBackupContent {
     required this.bytes,
     required this.originalFormat,
     required this.encrypted,
+    this.legacyPlaintext = false,
   });
 
   final Uint8List bytes;
   final String? originalFormat;
   final bool encrypted;
 
+  /// v1 旧格式（base64 明文，并非加密），导入前必须警告用户。
+  final bool legacyPlaintext;
+
   String get text => utf8.decode(bytes);
-}
-
-class _BackupKeyMaterial {
-  const _BackupKeyMaterial({
-    required this.encryptionKey,
-    required this.macKey,
-  });
-
-  final Uint8List encryptionKey;
-  final Uint8List macKey;
 }
 
 class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
@@ -873,6 +866,13 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
         return;
       }
 
+      final passwordProblem =
+          EncryptedBackup.validateExportPassword(password);
+      if (passwordProblem != null) {
+        _showErrorDialog(passwordProblem);
+        return;
+      }
+
       if (password != confirmPassword) {
         _showErrorDialog(
           AppLocalizationsSimple.of(context)?.passwordMismatch ?? '两次输入的密码不一致',
@@ -1040,14 +1040,12 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
               );
               if (note.tags.isNotEmpty) {
                 buffer.writeln(
-                  '标签: <span class="tags">${note.tags.map((t) => '#$t').join(' ')}</span>',
+                  '标签: <span class="tags">${note.tags.map((t) => EncryptedBackup.escapeHtml('#$t')).join(' ')}</span>',
                 );
               }
               buffer.writeln('</div>');
               buffer.writeln('<div class="note-content">');
-              buffer.writeln(
-                note.content.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-              );
+              buffer.writeln(EncryptedBackup.escapeHtml(note.content));
               buffer.writeln('</div>');
               buffer.writeln('</div>');
             }
@@ -1125,16 +1123,22 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     required int noteIndex,
     required List<Map<String, String>> manifest,
   }) async {
+    final appDir = await getApplicationDocumentsDirectory();
     final imagePaths = _extractBackupImagePaths(note);
     for (var i = 0; i < imagePaths.length; i++) {
       final imagePath = imagePaths[i];
-      final localPath = _localImagePath(imagePath);
+      // 笔记里的路径不可信：规范化后必须仍在应用文档目录内，
+      // file:///etc/passwd、../../ 穿越一律拒绝，杜绝任意文件外带。
+      final localPath = resolveWithinDirectory(appDir.path, imagePath);
       if (localPath == null) {
         continue;
       }
 
       final file = File(localPath);
       if (!await file.exists()) {
+        continue;
+      }
+      if (await file.length() > 20 * 1024 * 1024) {
         continue;
       }
 
@@ -1179,33 +1183,25 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     return paths;
   }
 
-  String? _localImagePath(String path) {
-    if (path.startsWith('file://')) {
-      return Uri.tryParse(path)?.toFilePath();
-    }
-    if (path.startsWith('/')) {
-      return path;
-    }
-    return null;
-  }
-
   String _extensionFromPath(String path) {
     final filename = path.split(Platform.pathSeparator).last.split('/').last;
     final dot = filename.lastIndexOf('.');
     if (dot == -1 || dot == filename.length - 1) {
       return 'bin';
     }
-    return filename.substring(dot + 1).toLowerCase();
+    final ext = filename
+        .substring(dot + 1)
+        .toLowerCase()
+        .replaceAll(RegExp('[^a-z0-9]'), '');
+    return ext.isEmpty ? 'bin' : ext;
   }
-
-  static const int _backupKdfIterations = 100000;
 
   Future<String> _encryptContent(
     String content,
     String password, {
     required String originalFormat,
-  }) =>
-      _encryptBytes(
+  }) async =>
+      EncryptedBackup.encryptBytes(
         Uint8List.fromList(utf8.encode(content)),
         password,
         originalFormat: originalFormat,
@@ -1215,38 +1211,12 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     Uint8List bytes,
     String password, {
     required String originalFormat,
-  }) async {
-    final salt = _secureRandomBytes(16);
-    final iv = _secureRandomBytes(16);
-    final keys = _deriveBackupKeys(
-      password: password,
-      salt: salt,
-      iterations: _backupKdfIterations,
-    );
-    final cipherText = _aesCbcCrypt(
-      input: bytes,
-      key: keys.encryptionKey,
-      iv: iv,
-      encrypt: true,
-    );
-    final mac = Hmac(sha256, keys.macKey).convert(
-      _backupMacPayload(salt, iv, cipherText),
-    );
-
-    return jsonEncode({
-      'inkrootEncryptedBackup': true,
-      'version': '2.0',
-      'algorithm': 'AES-256-CBC-HMAC-SHA256',
-      'kdf': 'PBKDF2-HMAC-SHA256',
-      'iterations': _backupKdfIterations,
-      'originalFormat': originalFormat,
-      'salt': base64Encode(salt),
-      'iv': base64Encode(iv),
-      'ciphertext': base64Encode(cipherText),
-      'mac': mac.toString(),
-      'timestamp': DateTime.now().millisecondsSinceEpoch,
-    });
-  }
+  }) async =>
+      EncryptedBackup.encryptBytes(
+        bytes,
+        password,
+        originalFormat: originalFormat,
+      );
 
   Future<_DecodedBackupContent> _decryptContentIfNeededBytes(
     Uint8List inputBytes,
@@ -1256,7 +1226,7 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     try {
       final decoded = jsonDecode(content);
       if (decoded is! Map<String, dynamic> ||
-          decoded['inkrootEncryptedBackup'] != true) {
+          !EncryptedBackup.isEnvelope(decoded)) {
         return _DecodedBackupContent(
           bytes: inputBytes,
           originalFormat: null,
@@ -1277,159 +1247,13 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
       throw Exception('已取消导入加密备份');
     }
 
-    final version = envelope['version']?.toString() ?? '1.0';
-    if (version == '2.0') {
-      final salt = _decodeRequiredBase64(envelope, 'salt');
-      final iv = _decodeRequiredBase64(envelope, 'iv');
-      final cipherText = _decodeRequiredBase64(envelope, 'ciphertext');
-      final mac = envelope['mac']?.toString();
-      final iterations =
-          int.tryParse(envelope['iterations']?.toString() ?? '') ??
-              _backupKdfIterations;
-      if (mac == null || mac.isEmpty) {
-        throw Exception('加密备份格式不完整');
-      }
-
-      final keys = _deriveBackupKeys(
-        password: password,
-        salt: salt,
-        iterations: iterations,
-      );
-      final expectedMac = Hmac(sha256, keys.macKey)
-          .convert(_backupMacPayload(salt, iv, cipherText))
-          .toString();
-      if (!_constantTimeStringEquals(expectedMac, mac)) {
-        throw Exception('备份密码错误或文件已损坏');
-      }
-
-      final plainBytes = _aesCbcCrypt(
-        input: cipherText,
-        key: keys.encryptionKey,
-        iv: iv,
-        encrypt: false,
-      );
-      return _DecodedBackupContent(
-        bytes: plainBytes,
-        originalFormat: envelope['originalFormat']?.toString(),
-        encrypted: true,
-      );
-    }
-
-    final encodedContent = envelope['content']?.toString();
-    final signature = envelope['signature']?.toString();
-    if (encodedContent == null || signature == null) {
-      throw Exception('加密备份格式不完整');
-    }
-
-    final rawBytes = base64Decode(encodedContent);
-    final expectedDigest =
-        Hmac(sha256, utf8.encode(password)).convert(rawBytes);
-    if (expectedDigest.toString() != signature) {
-      throw Exception('备份密码错误或文件已损坏');
-    }
-
+    final decrypted = EncryptedBackup.decryptEnvelope(envelope, password);
     return _DecodedBackupContent(
-      bytes: Uint8List.fromList(rawBytes),
-      originalFormat: envelope['originalFormat']?.toString(),
+      bytes: decrypted.bytes,
+      originalFormat: decrypted.originalFormat,
       encrypted: true,
+      legacyPlaintext: decrypted.legacyPlaintext,
     );
-  }
-
-  Uint8List _decodeRequiredBase64(Map<String, dynamic> envelope, String key) {
-    final value = envelope[key]?.toString();
-    if (value == null || value.isEmpty) {
-      throw Exception('加密备份格式不完整');
-    }
-    return Uint8List.fromList(base64Decode(value));
-  }
-
-  Uint8List _secureRandomBytes(int length) {
-    final random = Random.secure();
-    return Uint8List.fromList(
-      List<int>.generate(length, (_) => random.nextInt(256)),
-    );
-  }
-
-  _BackupKeyMaterial _deriveBackupKeys({
-    required String password,
-    required Uint8List salt,
-    required int iterations,
-  }) {
-    if (iterations < 10000) {
-      throw Exception('加密备份参数不安全');
-    }
-
-    final passwordBytes = utf8.encode(password);
-    final output = <int>[];
-    var blockIndex = 1;
-    while (output.length < 64) {
-      final block = Uint8List(salt.length + 4)..setRange(0, salt.length, salt);
-      block[salt.length] = (blockIndex >> 24) & 0xff;
-      block[salt.length + 1] = (blockIndex >> 16) & 0xff;
-      block[salt.length + 2] = (blockIndex >> 8) & 0xff;
-      block[salt.length + 3] = blockIndex & 0xff;
-
-      var u = Hmac(sha256, passwordBytes).convert(block).bytes;
-      final t = List<int>.from(u);
-      for (var i = 1; i < iterations; i++) {
-        u = Hmac(sha256, passwordBytes).convert(u).bytes;
-        for (var j = 0; j < t.length; j++) {
-          t[j] ^= u[j];
-        }
-      }
-      output.addAll(t);
-      blockIndex++;
-    }
-
-    return _BackupKeyMaterial(
-      encryptionKey: Uint8List.fromList(output.sublist(0, 32)),
-      macKey: Uint8List.fromList(output.sublist(32, 64)),
-    );
-  }
-
-  Uint8List _backupMacPayload(
-    Uint8List salt,
-    Uint8List iv,
-    Uint8List cipherText,
-  ) {
-    final header = utf8.encode('InkRootEncryptedBackupV2');
-    return Uint8List.fromList([
-      ...header,
-      ...salt,
-      ...iv,
-      ...cipherText,
-    ]);
-  }
-
-  Uint8List _aesCbcCrypt({
-    required Uint8List input,
-    required Uint8List key,
-    required Uint8List iv,
-    required bool encrypt,
-  }) {
-    final cipher = pc.PaddedBlockCipherImpl(
-      pc.PKCS7Padding(),
-      pc.CBCBlockCipher(pc.AESEngine()),
-    );
-    cipher.init(
-      encrypt,
-      pc.PaddedBlockCipherParameters(
-        pc.ParametersWithIV(pc.KeyParameter(key), iv),
-        null,
-      ),
-    );
-    return cipher.process(input);
-  }
-
-  bool _constantTimeStringEquals(String a, String b) {
-    if (a.length != b.length) {
-      return false;
-    }
-    var diff = 0;
-    for (var i = 0; i < a.length; i++) {
-      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
-    }
-    return diff == 0;
   }
 
   Future<String?> _askBackupPassword() async {
@@ -1461,6 +1285,34 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
     } finally {
       controller.dispose();
     }
+  }
+
+  /// v1 旧备份只是 base64 明文（并非加密），导入前明确警告。
+  Future<bool> _confirmLegacyPlaintextImport() async {
+    if (!mounted) {
+      return false;
+    }
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('旧版备份未加密'),
+        content: const Text(
+          '这份备份是旧版格式，内容只是 base64 编码的明文，并没有真正加密，'
+          '任何人拿到文件都能读出笔记。建议导入后用新版加密备份重新导出。是否继续导入？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(AppLocalizationsSimple.of(context)?.cancel ?? '取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('继续导入'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
   }
 
   // 显示导入选项
@@ -1564,6 +1416,12 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
               encrypted: false,
             )
           : await _decryptContentIfNeededBytes(fileBytes);
+      if (decodedContent.legacyPlaintext) {
+        final proceed = await _confirmLegacyPlaintextImport();
+        if (!proceed) {
+          throw Exception('已取消导入旧版明文备份');
+        }
+      }
       final originalFormat = decodedContent.originalFormat?.toUpperCase();
 
       var importedCount = 0;
@@ -1640,6 +1498,8 @@ class _LocalBackupRestoreScreenState extends State<LocalBackupRestoreScreen>
 
   Future<int> _importZipBackup(Uint8List bytes) async {
     final archive = ZipDecoder().decodeBytes(bytes);
+    // 文件数/单文件/总解压体积/压缩比上限，防 zip bomb。
+    EncryptedBackup.validateZipArchive(archive, bytes.length);
     final markdownFileNames = <String>[];
     final markdownContents = <String>[];
     final textFileNames = <String>[];

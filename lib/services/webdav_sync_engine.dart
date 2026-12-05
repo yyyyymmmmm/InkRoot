@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/services/database_service.dart';
 import 'package:inkroot/services/webdav_service.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// 同步状态
@@ -13,6 +14,7 @@ enum SyncStatus {
   idle, // 空闲
   syncing, // 同步中
   success, // 成功
+  partial, // 部分失败（如个别图片资源失败），不得报全成功
   failed, // 失败
 }
 
@@ -136,6 +138,45 @@ class WebDavSyncEngine {
     }
   }
 
+  /// 严格解析远程 notes.json：结构不对视为损坏并抛错，
+  /// 调用方中止同步，绝不把损坏数据当空远程覆盖。
+  List<Note> _parseRemoteNotes(String remoteContent) {
+    if (remoteContent.trim().isEmpty) {
+      throw const FormatException('远程备份文件为空');
+    }
+    final remoteData = jsonDecode(remoteContent);
+    if (remoteData is! Map<String, dynamic>) {
+      throw const FormatException('远程备份格式错误：不是 JSON 对象');
+    }
+    final rawNotes = remoteData['notes'];
+    if (rawNotes is! List) {
+      throw const FormatException('远程备份格式错误：缺少 notes 列表');
+    }
+    final declaredCount = remoteData['noteCount'];
+    if (declaredCount is int && declaredCount > 0 && rawNotes.isEmpty) {
+      throw const FormatException('远程备份损坏：noteCount 与 notes 不一致');
+    }
+    return rawNotes.map((json) {
+      if (json is! Map<String, dynamic>) {
+        throw const FormatException('远程备份格式错误：笔记条目不是对象');
+      }
+      return Note.fromJson(json);
+    }).toList();
+  }
+
+  /// 上传覆盖前把远程上一版轮换保留为 notes.json.bak。
+  /// 轮换失败则中止上传，保护远程数据。
+  Future<void> _rotateRemoteNotes(String notesPath) async {
+    final backupPath = '$notesPath.bak';
+    try {
+      await _webdavService.copyFile(notesPath, backupPath, overwrite: true);
+    } on Object {
+      // 部分服务器不支持 COPY：退化为下载后上传一份 .bak。
+      final previous = await _webdavService.downloadFile(notesPath);
+      await _webdavService.uploadFile(backupPath, previous);
+    }
+  }
+
   /// 执行增量同步
   Future<SyncStats> sync() async {
     // 🔧 改进：检查并自动重置异常状态
@@ -161,18 +202,20 @@ class WebDavSyncEngine {
       final localNotes = await _databaseService.getNotes();
 
       // 2. 下载远程笔记数据
+      // 只有确凿的 404 才视为首次同步；401/5xx/网络错误/JSON 损坏
+      // 一律中止，绝不能把远程当空后全量上传覆盖（丢数据）。
       _syncMessage = '下载远程备份...';
       var remoteNotes = <Note>[];
+      var remoteExisted = false;
 
       try {
         final remoteContent = await _webdavService.downloadFile(notesPath);
-        final remoteData = jsonDecode(remoteContent) as Map<String, dynamic>;
-        if (remoteData['notes'] is List) {
-          remoteNotes = (remoteData['notes'] as List<dynamic>)
-              .map((json) => Note.fromJson(json as Map<String, dynamic>))
-              .toList();
+        remoteNotes = _parseRemoteNotes(remoteContent);
+        remoteExisted = true;
+      } on Object catch (e) {
+        if (!isWebDavNotFound(e)) {
+          rethrow;
         }
-      } on Object {
         // 远程文件不存在，首次同步
       }
 
@@ -198,10 +241,18 @@ class WebDavSyncEngine {
             resourceManifest.map((record) => record.toJson()).toList(),
       };
 
+      if (remoteExisted) {
+        await _rotateRemoteNotes(notesPath);
+      }
       await _webdavService.uploadFile(notesPath, jsonEncode(backupData));
 
-      _status = SyncStatus.success;
-      _syncMessage = '同步完成';
+      if (_stats.errors > 0) {
+        _status = SyncStatus.partial;
+        _syncMessage = '同步部分完成，${_stats.errors} 个资源失败';
+      } else {
+        _status = SyncStatus.success;
+        _syncMessage = '同步完成';
+      }
 
       return _stats;
     } on Object catch (e) {
@@ -372,6 +423,7 @@ class WebDavSyncEngine {
 
           final bytes = await _readImageBytes(imagePath);
           if (bytes == null) {
+            errorCount++;
             continue;
           }
 
@@ -402,27 +454,19 @@ class WebDavSyncEngine {
         .toList();
   }
 
+  /// 单张图片下载上限，防止恶意/异常链接撑爆内存与流量。
+  static const int _maxImageBytes = 20 * 1024 * 1024;
+  static const Duration _imageDownloadTimeout = Duration(seconds: 15);
+
   Future<List<int>?> _readImageBytes(String imagePath) async {
-    if (imagePath.startsWith('file://')) {
-      final file = File(imagePath.replaceFirst('file://', ''));
-      if (!await file.exists()) {
-        return null;
-      }
-      return file.readAsBytes();
-    }
-
-    if (_isAppRelativeImagePath(imagePath)) {
-      final appDir = await getApplicationDocumentsDirectory();
-      final file = File('${appDir.path}/$imagePath');
-      if (!await file.exists()) {
-        return null;
-      }
-      return file.readAsBytes();
-    }
-
     if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-      final response = await _downloadImage(imagePath);
-      return response;
+      // 笔记内容里的任意 http 图片：禁止指向本机/内网（SSRF），
+      // 用户自己的 Memos 服务器走下方 authorized 分支，不受此限。
+      final uri = Uri.tryParse(imagePath);
+      if (uri == null || isPrivateOrLocalHost(uri.host)) {
+        return null;
+      }
+      return _downloadImage(imagePath);
     }
 
     if (_isMemosResourcePath(imagePath)) {
@@ -433,7 +477,21 @@ class WebDavSyncEngine {
       return _downloadImage(fullUrl, authorized: true);
     }
 
-    return null;
+    // 本地路径（file://、绝对路径、images/ 等相对路径）一律规范化后
+    // 限定在应用文档目录内，越界拒绝，杜绝任意文件读取外带。
+    final appDir = await getApplicationDocumentsDirectory();
+    final resolved = resolveWithinDirectory(appDir.path, imagePath);
+    if (resolved == null) {
+      return null;
+    }
+    final file = File(resolved);
+    if (!await file.exists()) {
+      return null;
+    }
+    if (await file.length() > _maxImageBytes) {
+      return null;
+    }
+    return file.readAsBytes();
   }
 
   Future<List<int>?> _downloadImage(
@@ -445,8 +503,31 @@ class WebDavSyncEngine {
     if (authorized && token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
-    final response = await http.get(Uri.parse(url), headers: headers);
-    return response.statusCode == 200 ? response.bodyBytes : null;
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', Uri.parse(url))
+        ..headers.addAll(headers);
+      final response =
+          await client.send(request).timeout(_imageDownloadTimeout);
+      if (response.statusCode != 200) {
+        return null;
+      }
+      if (response.contentLength != null &&
+          response.contentLength! > _maxImageBytes) {
+        return null;
+      }
+      final bytes = <int>[];
+      await for (final chunk
+          in response.stream.timeout(_imageDownloadTimeout)) {
+        bytes.addAll(chunk);
+        if (bytes.length > _maxImageBytes) {
+          return null;
+        }
+      }
+      return bytes;
+    } finally {
+      client.close();
+    }
   }
 
   bool _isMemosResourcePath(String path) =>
@@ -462,14 +543,27 @@ class WebDavSyncEngine {
     if (baseUrl == null || baseUrl.isEmpty) {
       return null;
     }
-    if (path.startsWith('attachments/')) {
-      return '$baseUrl/file/$path';
+    // 资源路径来自笔记数据：拒绝 .. 穿越、反斜杠与协议相对地址，
+    // 拼出的 URL 必须与用户配置的 Memos 服务器同源。
+    if (path.contains('..') || path.contains(r'\') || path.startsWith('//')) {
+      return null;
     }
-    return '$baseUrl$path';
+    final base = Uri.tryParse(baseUrl);
+    if (base == null || base.host.isEmpty) {
+      return null;
+    }
+    final candidate = path.startsWith('attachments/')
+        ? '$baseUrl/file/$path'
+        : '$baseUrl$path';
+    final uri = Uri.tryParse(candidate);
+    if (uri == null ||
+        uri.scheme != base.scheme ||
+        uri.host != base.host ||
+        uri.port != base.port) {
+      return null;
+    }
+    return candidate;
   }
-
-  bool _isAppRelativeImagePath(String path) =>
-      path.startsWith('images/') || path.startsWith('webdav_images/');
 
   String _resourceFileName(String imagePath) {
     final source = imagePath.startsWith('file://')
@@ -637,9 +731,18 @@ class WebDavSyncEngine {
     final restoredPathMap = <String, String>{};
     var errorCount = 0;
 
+    final syncRoot = _webdavService.config?.fullSyncPath ?? '/';
     for (var i = 0; i < manifest.length; i++) {
       final record = manifest[i];
       try {
+        // manifest 来自远程备份：路径必须仍在同步目录内，
+        // 拒绝 ../ 穿越到服务器其它位置。
+        final normalized = Uri.parse(record.webdavPath).path;
+        if (record.webdavPath.contains('..') ||
+            record.webdavPath.contains(r'\') ||
+            !normalized.startsWith(syncRoot)) {
+          throw Exception('资源路径越界，已拒绝: ${record.webdavPath}');
+        }
         final bytes =
             await _webdavService.downloadBinaryFile(record.webdavPath);
         final localName = _restoredLocalFileName(record, i);
@@ -894,6 +997,29 @@ class WebDavSyncEngine {
       final localNotes = await _databaseService.getNotes();
       onProgress?.call(0.2, '读取完成，共 ${localNotes.length} 条笔记');
 
+      // 空库护栏：本地为空而远程非空时中止，绝不把远程备份覆盖为空。
+      // 远程状态查不清（非 404 错误）同样中止。
+      var remoteExisted = false;
+      if (localNotes.isEmpty) {
+        try {
+          final remoteContent =
+              await _webdavService.downloadFile(notesPath);
+          final remoteNotes = _parseRemoteNotes(remoteContent);
+          remoteExisted = true;
+          if (remoteNotes.isNotEmpty) {
+            throw Exception(
+              '本地笔记为空而远程备份有 ${remoteNotes.length} 条，已取消备份，避免覆盖远程数据',
+            );
+          }
+        } on Object catch (e) {
+          if (!isWebDavNotFound(e)) {
+            rethrow;
+          }
+        }
+      } else {
+        remoteExisted = await _webdavService.exists(notesPath);
+      }
+
       // 2. 备份图片资源 (20% ~ 60%)
       _syncMessage = '备份图片资源...';
       onProgress?.call(0.3, '开始备份图片资源...');
@@ -913,13 +1039,21 @@ class WebDavSyncEngine {
       };
 
       onProgress?.call(0.8, '上传备份文件...');
+      if (remoteExisted) {
+        await _rotateRemoteNotes(notesPath);
+      }
       await _webdavService.uploadFile(notesPath, jsonEncode(backupData));
 
       _stats = _stats.copyWith(uploaded: _stats.uploaded + localNotes.length);
 
-      _status = SyncStatus.success;
-      _syncMessage = '备份完成';
-      onProgress?.call(1, '备份完成');
+      if (_stats.errors > 0) {
+        _status = SyncStatus.partial;
+        _syncMessage = '备份部分完成，${_stats.errors} 个资源失败';
+      } else {
+        _status = SyncStatus.success;
+        _syncMessage = '备份完成';
+      }
+      onProgress?.call(1, _syncMessage);
 
       return _stats;
     } on Object catch (e) {

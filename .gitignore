@@ -118,3 +118,13 @@ key/
 android/inkroot-new-release.keystore
 inkroot-new-release.keystore
 android/key.properties
+
+# Secrets / local env (never commit; .env.example is the template)
+.env
+.env.*
+!.env.example
+
+# Coverage and release artifacts
+coverage/
+*.aab
+dist/

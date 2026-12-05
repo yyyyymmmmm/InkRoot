@@ -1,5 +1,8 @@
+# No allowlisted secrets: client keys are injected at build time via
+# --dart-define and must never be committed. The previously allowlisted
+# cloud-verification app key has been removed from lib/ defaults and
+# must be rotated server-side (it shipped in released builds and in
+# git history, so treat it as a public identifier only).
 [allowlist]
-description = "Project-approved public client identifiers"
-regexes = [
-  '''RLu4EGglybXSgRzK''',
-]
+description = "No project-approved hardcoded secrets"
+regexes = []

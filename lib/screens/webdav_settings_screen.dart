@@ -747,6 +747,14 @@ class _WebDavSettingsScreenState extends State<WebDavSettingsScreen> {
       SnackBarUtils.showError(context, error);
       return false;
     }
+    if (!WebDavConfig(syncPath: _syncPathController.text.trim())
+        .hasSafeSyncPath) {
+      SnackBarUtils.showError(
+        context,
+        'Sync path must not contain .. segments',
+      );
+      return false;
+    }
     if (!_syncPathController.text.trim().startsWith('/')) {
       SnackBarUtils.showError(
         context,

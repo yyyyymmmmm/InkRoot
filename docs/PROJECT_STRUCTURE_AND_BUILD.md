@@ -37,7 +37,6 @@ InkRoot 是 Flutter 跨平台应用。核心业务代码在 `lib/`，各平台�
 - `LICENSE`：开源许可证。
 - `SECURITY.md`：安全政策和漏洞反馈方式。
 - `analysis_options.yaml`：当前 Dart/Flutter 静态分析规则。
-- `analysis_options_strict.yaml`：更严格的分析规则备用文件。
 - `flutter_native_splash.yaml`：Flutter 启动屏生成配置。
 - `l10n.yaml`：Flutter 国际化生成配置。
 - `pubspec.yaml`：项目名称、描述、版本、依赖、资源和 Flutter 配置。

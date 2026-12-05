@@ -1,4 +1,5 @@
 import 'package:inkroot/config/app_config.dart';
+import 'package:inkroot/utils/path_safety.dart';
 
 /// WebDAV 配置模型
 ///
@@ -84,27 +85,19 @@ class WebDavConfig {
       serverUrl.isNotEmpty &&
       username.isNotEmpty &&
       password.isNotEmpty &&
-      syncPath.isNotEmpty;
+      syncPath.isNotEmpty &&
+      hasSafeSyncPath;
 
-  bool get usesSecureTransport {
-    final uri = Uri.tryParse(serverUrl.trim());
-    if (uri == null) {
+  /// syncPath 不得含 `..` 段或反斜杠，防止同步目录穿越到服务器其它位置。
+  bool get hasSafeSyncPath {
+    final path = syncPath.trim();
+    if (path.isEmpty || path.contains(r'\')) {
       return false;
     }
-    if (uri.scheme == 'https') {
-      return true;
-    }
-    if (uri.scheme != 'http') {
-      return false;
-    }
-    final host = uri.host.toLowerCase();
-    return host == 'localhost' ||
-        host == '127.0.0.1' ||
-        host == '::1' ||
-        host.startsWith('192.168.') ||
-        host.startsWith('10.') ||
-        RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(host);
+    return !path.split('/').any((segment) => segment == '..');
   }
+
+  bool get usesSecureTransport => usesSecureTransportForUrl(serverUrl);
 
   /// 获取完整的同步路径（确保以 / 开头和结尾）
   String get fullSyncPath {

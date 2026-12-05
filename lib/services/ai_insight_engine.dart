@@ -479,7 +479,8 @@ class AIInsightEngine {
         final content = message?['content'] as String?;
         return content ?? '未能获取有效响应';
       } else {
-        debugPrint('API错误: ${response.statusCode} - ${response.body}');
+        // 只记状态码，不打完整错误体（可能含请求回显/敏感信息）。
+        debugPrint('API错误: ${response.statusCode}');
         return '调用失败: ${response.statusCode}';
       }
     } on Object catch (e) {
