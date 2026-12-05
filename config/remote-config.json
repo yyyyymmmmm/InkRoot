@@ -1,7 +1,12 @@
 {
-  "latestVersion": "1.1.13",
-  "downloadUrl": "https://github.com/yyyyymmmmm/InkRoot/releases/tag/v1.1.13",
-  "releaseNotes": [],
+  "latestVersion": "1.2.0",
+  "downloadUrl": "https://github.com/yyyyymmmmm/InkRoot/releases/tag/v1.2.0",
+  "releaseNotes": [
+    "支持 Memos 26.11.3 最新版",
+    "登录改为填写自己的服务器",
+    "反馈改为应用内提交",
+    "修复侧边栏设置被压住"
+  ],
   "announcement": null,
   "minSupportedVersion": ""
 }
