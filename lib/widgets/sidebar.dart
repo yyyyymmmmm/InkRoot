@@ -1034,8 +1034,9 @@ class _SidebarState extends State<Sidebar> {
     BuildContext context,
     String currentPath,
     SidebarConfig config,
-    List<Note> notes,
-  ) {
+    List<Note> notes, {
+    bool excludePinned = false,
+  }) {
     final items = <Widget>[];
     final visibleMenuItems = config.getOrderedVisibleItems();
 
@@ -1043,6 +1044,10 @@ class _SidebarState extends State<Sidebar> {
     var menuIndex = 3;
 
     for (final menuItem in visibleMenuItems) {
+      // 设置钉在抽屉底部固定区，滚动区不再重复渲染
+      if (excludePinned && menuItem.id == 'settings') {
+        continue;
+      }
       // 决定是否使用 push 路由（辅助功能如"帮助"和"设置"）
       final isPushRoute = menuItem.id == 'help' || menuItem.id == 'settings';
 
@@ -1076,6 +1081,29 @@ class _SidebarState extends State<Sidebar> {
     }
 
     return items;
+  }
+
+  // 底部固定区「设置」项：用户在菜单配置里隐藏设置时不渲染，尊重配置。
+  Widget? _buildPinnedSettingsItem(
+    BuildContext context,
+    String currentPath,
+    SidebarConfig config,
+  ) {
+    for (final menuItem in config.getOrderedVisibleItems()) {
+      if (menuItem.id != 'settings') {
+        continue;
+      }
+      return _buildMenuItem(
+        context: context,
+        icon: menuItem.icon as IconData,
+        title: _getMenuItemTitle(context, menuItem),
+        path: menuItem.path,
+        isSelected: currentPath == menuItem.path,
+        index: 9,
+        isPushRoute: true,
+      );
+    }
+    return null;
   }
 
   // 获取菜单项的本地化标题
@@ -1381,6 +1409,8 @@ class _SidebarState extends State<Sidebar> {
     final notes = context.select<AppProvider, List<Note>>((p) => p.notes);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDarkMode ? AppTheme.darkCardColor : Colors.white;
+    final pinnedSettingsItem =
+        _buildPinnedSettingsItem(context, currentPath, sidebarConfig);
 
     return Drawer(
       // 🔥 大厂标准：侧边栏宽度
@@ -1400,512 +1430,584 @@ class _SidebarState extends State<Sidebar> {
               : ImageFilter.blur(),
           child: SafeArea(
             child: RepaintBoundary(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 用户信息区域 - 与热力图同样的宽度和样式
-                    // 🎯 个人中心组件 - 整体受 showProfile 控制
-                    if (sidebarConfig.showProfile)
-                      AnimatedMenuWidget(
-                        index: 0,
-                        child: Container(
-                          margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: backgroundColor,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow:
-                                AppTheme.neuCardShadow(isDark: isDarkMode),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              // 左侧：登录按钮或用户名
-                              if (!isLoggedIn)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 用户信息区域 - 与热力图同样的宽度和样式
+                          // 🎯 个人中心组件 - 整体受 showProfile 控制
+                          if (sidebarConfig.showProfile)
+                            AnimatedMenuWidget(
+                              index: 0,
+                              child: Container(
+                                margin:
+                                    const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: backgroundColor,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: AppTheme.neuCardShadow(
+                                    isDark: isDarkMode,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.primaryColor
-                                        .withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: AppTheme.primaryColor
-                                          .withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(12),
-                                      onTap: () {
-                                        // 使用统一的丝滑导航方法
-                                        _navigateWithSmoothTransition(
-                                          context: context,
-                                          path: '/login',
-                                        );
-                                      },
-                                      child: Padding(
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    // 左侧：登录按钮或用户名
+                                    if (!isLoggedIn)
+                                      Container(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
+                                          horizontal: 12,
+                                          vertical: 6,
                                         ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.login_rounded,
-                                              color: AppTheme.primaryColor,
-                                              size: 18,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              AppLocalizationsSimple.of(context)
-                                                      ?.login ??
-                                                  '登录',
-                                              style: AppTextStyles.labelLarge(
-                                                context,
-                                                color: AppTheme.primaryColor,
-                                                fontWeight: FontWeight.w600,
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.primaryColor
+                                              .withValues(alpha: 0.1),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: AppTheme.primaryColor
+                                                .withValues(alpha: 0.3),
+                                          ),
+                                        ),
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            onTap: () {
+                                              // 使用统一的丝滑导航方法
+                                              _navigateWithSmoothTransition(
+                                                context: context,
+                                                path: '/login',
+                                              );
+                                            },
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 4,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.login_rounded,
+                                                    color:
+                                                        AppTheme.primaryColor,
+                                                    size: 18,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    AppLocalizationsSimple.of(
+                                                          context,
+                                                        )?.login ??
+                                                        '登录',
+                                                    style: AppTextStyles
+                                                        .labelLarge(
+                                                      context,
+                                                      color:
+                                                          AppTheme.primaryColor,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else
-                                Expanded(
-                                  child: Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(12),
-                                      splashColor: (isDarkMode
-                                              ? AppTheme.primaryLightColor
-                                              : AppTheme.primaryColor)
-                                          .withValues(alpha: 0.1),
-                                      highlightColor: (isDarkMode
-                                              ? AppTheme.primaryLightColor
-                                              : AppTheme.primaryColor)
-                                          .withValues(alpha: 0.05),
-                                      onTap: () {
-                                        // 点击个人信息栏跳转到账户信息页面
-                                        if (widget.isDrawer) {
-                                          Navigator.pop(context); // 移动端关闭侧边栏
-                                        }
-                                        // 添加短暂延迟避免Navigator锁定
-                                        Future.delayed(
-                                            Duration(
-                                              milliseconds:
-                                                  widget.isDrawer ? 300 : 50,
-                                            ), () {
-                                          if (context.mounted) {
-                                            context.go('/account-info');
-                                          }
-                                        });
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 4,
-                                          horizontal: 4,
-                                        ),
-                                        child: Consumer<AppProvider>(
-                                          builder:
-                                              (context, appProvider, child) {
-                                            final currentUser =
-                                                appProvider.user;
-                                            return Row(
-                                              children: [
-                                                // 用户头像 - 支持真实头像显示
-                                                Container(
-                                                  width: 40,
-                                                  height: 40,
-                                                  decoration: BoxDecoration(
-                                                    shape: BoxShape.circle,
-                                                    color: AppTheme.primaryColor
-                                                        .withValues(alpha: 0.1),
-                                                    border: Border.all(
-                                                      color: AppTheme
-                                                          .primaryColor
-                                                          .withValues(
-                                                        alpha: 0.2,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  child: ClipOval(
-                                                    child: _buildSidebarAvatar(
-                                                      user!,
-                                                      context,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 12),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
+                                      )
+                                    else
+                                      Expanded(
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            splashColor: (isDarkMode
+                                                    ? AppTheme.primaryLightColor
+                                                    : AppTheme.primaryColor)
+                                                .withValues(alpha: 0.1),
+                                            highlightColor: (isDarkMode
+                                                    ? AppTheme.primaryLightColor
+                                                    : AppTheme.primaryColor)
+                                                .withValues(alpha: 0.05),
+                                            onTap: () {
+                                              // 点击个人信息栏跳转到账户信息页面
+                                              if (widget.isDrawer) {
+                                                Navigator.pop(
+                                                  context,
+                                                ); // 移动端关闭侧边栏
+                                              }
+                                              // 添加短暂延迟避免Navigator锁定
+                                              Future.delayed(
+                                                  Duration(
+                                                    milliseconds:
+                                                        widget.isDrawer
+                                                            ? 300
+                                                            : 50,
+                                                  ), () {
+                                                if (context.mounted) {
+                                                  context.go('/account-info');
+                                                }
+                                              });
+                                            },
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 4,
+                                                horizontal: 4,
+                                              ),
+                                              child: Consumer<AppProvider>(
+                                                builder: (
+                                                  context,
+                                                  appProvider,
+                                                  child,
+                                                ) {
+                                                  final currentUser =
+                                                      appProvider.user;
+                                                  return Row(
                                                     children: [
-                                                      Text(
-                                                        currentUser?.nickname
-                                                                    ?.isNotEmpty ??
-                                                                false
-                                                            ? currentUser!
-                                                                .nickname!
-                                                            : (currentUser
-                                                                    ?.username ??
-                                                                ''),
-                                                        style: AppTextStyles
-                                                            .titleMedium(
-                                                          context,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          color: isDarkMode
-                                                              ? AppTheme
-                                                                  .darkTextPrimaryColor
-                                                              : AppTheme
-                                                                  .textPrimaryColor,
+                                                      // 用户头像 - 支持真实头像显示
+                                                      Container(
+                                                        width: 40,
+                                                        height: 40,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          shape:
+                                                              BoxShape.circle,
+                                                          color: AppTheme
+                                                              .primaryColor
+                                                              .withValues(
+                                                            alpha: 0.1,
+                                                          ),
+                                                          border: Border.all(
+                                                            color: AppTheme
+                                                                .primaryColor
+                                                                .withValues(
+                                                              alpha: 0.2,
+                                                            ),
+                                                          ),
                                                         ),
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
+                                                        child: ClipOval(
+                                                          child:
+                                                              _buildSidebarAvatar(
+                                                            user!,
+                                                            context,
+                                                          ),
+                                                        ),
                                                       ),
-                                                      Row(
-                                                        children: [
-                                                          Container(
-                                                            width: 8,
-                                                            height: 8,
-                                                            decoration:
-                                                                BoxDecoration(
-                                                              shape: BoxShape
-                                                                  .circle,
-                                                              color: appProvider
-                                                                      .isLoggedIn
-                                                                  ? Colors.green
-                                                                  : Colors.red,
+                                                      const SizedBox(width: 12),
+                                                      Expanded(
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Text(
+                                                              currentUser?.nickname
+                                                                          ?.isNotEmpty ??
+                                                                      false
+                                                                  ? currentUser!
+                                                                      .nickname!
+                                                                  : (currentUser
+                                                                          ?.username ??
+                                                                      ''),
+                                                              style: AppTextStyles
+                                                                  .titleMedium(
+                                                                context,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                color: isDarkMode
+                                                                    ? AppTheme
+                                                                        .darkTextPrimaryColor
+                                                                    : AppTheme
+                                                                        .textPrimaryColor,
+                                                              ),
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
                                                             ),
-                                                          ),
-                                                          const SizedBox(
-                                                            width: 4,
-                                                          ),
-                                                          Text(
-                                                            appProvider
-                                                                    .isLoggedIn
-                                                                ? (AppLocalizationsSimple
-                                                                        .of(
-                                                                      context,
-                                                                    )?.online ??
-                                                                    '在线')
-                                                                : (AppLocalizationsSimple
-                                                                        .of(
-                                                                      context,
-                                                                    )?.offline ??
-                                                                    '离线'),
-                                                            style: AppTextStyles
-                                                                .bodySmall(
-                                                              context,
-                                                              color: appProvider
-                                                                      .isLoggedIn
-                                                                  ? Colors.green
-                                                                  : Colors.red,
+                                                            Row(
+                                                              children: [
+                                                                Container(
+                                                                  width: 8,
+                                                                  height: 8,
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                    color: appProvider.isLoggedIn
+                                                                        ? Colors
+                                                                            .green
+                                                                        : Colors
+                                                                            .red,
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                  width: 4,
+                                                                ),
+                                                                Text(
+                                                                  appProvider
+                                                                          .isLoggedIn
+                                                                      ? (AppLocalizationsSimple
+                                                                              .of(
+                                                                            context,
+                                                                          )?.online ??
+                                                                          '在线')
+                                                                      : (AppLocalizationsSimple.of(
+                                                                            context,
+                                                                          )?.offline ??
+                                                                          '离线'),
+                                                                  style: AppTextStyles
+                                                                      .bodySmall(
+                                                                    context,
+                                                                    color: appProvider.isLoggedIn
+                                                                        ? Colors
+                                                                            .green
+                                                                        : Colors
+                                                                            .red,
+                                                                  ),
+                                                                ),
+                                                              ],
                                                             ),
-                                                          ),
-                                                        ],
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      // 箭头图标提示
+                                                      Icon(
+                                                        Icons
+                                                            .arrow_forward_ios_rounded,
+                                                        size: 14,
+                                                        color: isDarkMode
+                                                            ? AppTheme
+                                                                .darkTextSecondaryColor
+                                                            : AppTheme
+                                                                .textSecondaryColor,
                                                       ),
                                                     ],
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+
+                                    // 右侧：通知和设置图标
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        // 只监听未读数，避免整个按钮随 AppProvider 大范围重建
+                                        Builder(
+                                          builder: (context) {
+                                            // 🎨 iOS风格通知按钮
+                                            return Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                IconButton(
+                                                  icon: Icon(
+                                                    Icons
+                                                        .notifications_outlined,
+                                                    color: isDarkMode
+                                                        ? AppTheme
+                                                            .primaryLightColor
+                                                        : AppTheme.primaryColor,
                                                   ),
+                                                  onPressed: () {
+                                                    // 使用统一的丝滑导航方法
+                                                    _navigateWithSmoothTransition(
+                                                      context: context,
+                                                      path: '/notifications',
+                                                      isPushRoute: true,
+                                                    );
+                                                  },
                                                 ),
-                                                // 箭头图标提示
-                                                Icon(
-                                                  Icons
-                                                      .arrow_forward_ios_rounded,
-                                                  size: 14,
-                                                  color: isDarkMode
-                                                      ? AppTheme
-                                                          .darkTextSecondaryColor
-                                                      : AppTheme
-                                                          .textSecondaryColor,
-                                                ),
+                                                // iOS风格数字徽章
+                                                if (unreadCount > 0)
+                                                  Positioned(
+                                                    right: 8,
+                                                    top: 8,
+                                                    child: Container(
+                                                      padding:
+                                                          EdgeInsets.symmetric(
+                                                        horizontal:
+                                                            unreadCount > 9
+                                                                ? 6
+                                                                : 5,
+                                                        vertical: 2,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                          0xFFFF3B30,
+                                                        ), // iOS红色
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(10),
+                                                        border: Border.all(
+                                                          color: isDarkMode
+                                                              ? const Color(
+                                                                  0xFF1C1C1E,
+                                                                )
+                                                              : Colors.white,
+                                                          width: 1.5,
+                                                        ),
+                                                      ),
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                        minWidth: 18,
+                                                        minHeight: 18,
+                                                      ),
+                                                      child: Center(
+                                                        child: Text(
+                                                          unreadCount > 99
+                                                              ? '99+'
+                                                              : unreadCount
+                                                                  .toString(),
+                                                          style: AppTextStyles
+                                                              .labelSmall(
+                                                            context,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: Colors.white,
+                                                            height: 1.2,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
                                               ],
                                             );
                                           },
                                         ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-
-                              // 右侧：通知和设置图标
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  // 只监听未读数，避免整个按钮随 AppProvider 大范围重建
-                                  Builder(
-                                    builder: (context) {
-                                      // 🎨 iOS风格通知按钮
-                                      return Stack(
-                                        clipBehavior: Clip.none,
-                                        children: [
-                                          IconButton(
-                                            icon: Icon(
-                                              Icons.notifications_outlined,
-                                              color: isDarkMode
-                                                  ? AppTheme.primaryLightColor
-                                                  : AppTheme.primaryColor,
-                                            ),
-                                            onPressed: () {
-                                              // 使用统一的丝滑导航方法
-                                              _navigateWithSmoothTransition(
-                                                context: context,
-                                                path: '/notifications',
-                                                isPushRoute: true,
-                                              );
-                                            },
+                                        // 🎨 设置按钮
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.settings_outlined,
+                                            color: isDarkMode
+                                                ? AppTheme.primaryLightColor
+                                                : AppTheme.primaryColor,
                                           ),
-                                          // iOS风格数字徽章
-                                          if (unreadCount > 0)
-                                            Positioned(
-                                              right: 8,
-                                              top: 8,
-                                              child: Container(
-                                                padding: EdgeInsets.symmetric(
-                                                  horizontal:
-                                                      unreadCount > 9 ? 6 : 5,
-                                                  vertical: 2,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(
-                                                    0xFFFF3B30,
-                                                  ), // iOS红色
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                  border: Border.all(
-                                                    color: isDarkMode
-                                                        ? const Color(
-                                                            0xFF1C1C1E,
-                                                          )
-                                                        : Colors.white,
-                                                    width: 1.5,
-                                                  ),
-                                                ),
-                                                constraints:
-                                                    const BoxConstraints(
-                                                  minWidth: 18,
-                                                  minHeight: 18,
-                                                ),
-                                                child: Center(
-                                                  child: Text(
-                                                    unreadCount > 99
-                                                        ? '99+'
-                                                        : unreadCount
-                                                            .toString(),
-                                                    style: AppTextStyles
-                                                        .labelSmall(
-                                                      context,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: Colors.white,
-                                                      height: 1.2,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                  // 🎨 设置按钮
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.settings_outlined,
-                                      color: isDarkMode
-                                          ? AppTheme.primaryLightColor
-                                          : AppTheme.primaryColor,
+                                          onPressed: () {
+                                            // 使用统一的丝滑导航方法
+                                            _navigateWithSmoothTransition(
+                                              context: context,
+                                              path: '/settings',
+                                              isPushRoute: true,
+                                            );
+                                          },
+                                        ),
+                                      ],
                                     ),
-                                    onPressed: () {
-                                      // 使用统一的丝滑导航方法
-                                      _navigateWithSmoothTransition(
-                                        context: context,
-                                        path: '/settings',
-                                        isPushRoute: true,
-                                      );
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                    // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
-                    if (!_isLoading && sidebarConfig.showHeatmap)
-                      AnimatedMenuWidget(
-                        index: 1,
-                        child: Container(
-                          margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: backgroundColor,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow:
-                                AppTheme.neuCardShadow(isDark: isDarkMode),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(3),
-                                    decoration: BoxDecoration(
-                                      color: (isDarkMode
-                                              ? AppTheme.primaryLightColor
-                                              : AppTheme.primaryColor)
-                                          .withValues(alpha: 0.1),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Icon(
-                                      Icons.insights_rounded,
-                                      size: 11,
-                                      color: isDarkMode
-                                          ? AppTheme.primaryLightColor
-                                          : AppTheme.primaryColor,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Expanded(
-                                    child: Text(
-                                      AppLocalizationsSimple.of(context)
-                                              ?.activityLog ??
-                                          '活动记录',
-                                      style: AppTextStyles.custom(
-                                        context,
-                                        13,
-                                        fontWeight: FontWeight.w600,
-                                        color: isDarkMode
-                                            ? AppTheme.darkTextPrimaryColor
-                                            : AppTheme.textPrimaryColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              // 热力图
-                              const SizedBox(height: 8),
-                              RepaintBoundary(
-                                child: Heatmap(
-                                  notes: notes,
-                                  cellColor: isDarkMode
-                                      ? Colors.grey[800]
-                                      : Colors.grey[100],
-                                  activeColor: isDarkMode
-                                      ? AppTheme.primaryLightColor
-                                          .withValues(alpha: 0.9)
-                                      : AppTheme.primaryColor
-                                          .withValues(alpha: 0.9),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
+                            ),
 
-                    // 分类标题
-                    AnimatedMenuWidget(
-                      index: 2,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          AppLocalizationsSimple.of(context)?.functionMenu ??
-                              '功能菜单',
-                          style: AppTextStyles.bodyMedium(
-                            context,
-                            fontWeight: FontWeight.w600,
-                            color: isDarkMode
-                                ? AppTheme.darkTextPrimaryColor
-                                    .withValues(alpha: 0.8) // 使用更亮的颜色提高对比度
-                                : AppTheme.textSecondaryColor,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // 🎯 动态菜单区（根据用户配置生成）
-                    // 参考Apple/Notion：允许用户自定义侧边栏显示
-                    ..._buildDynamicMenuItems(
-                      context,
-                      currentPath,
-                      sidebarConfig,
-                      notes,
-                    ),
-
-                    // 添加间距，使退出登录按钮位于底部
-                    const SizedBox(height: 32),
-
-                    // 退出登录按钮，只在登录模式下显示
-                    if (isLoggedIn)
-                      AnimatedMenuWidget(
-                        index: 8,
-                        child: Container(
-                          margin: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () {
-                                // 显示退出登录对话框
-                                _showLogoutDialog(context);
-                              },
+                          // 热力图 - 极简版（参考GitHub/Notion设计）- 整体控制显示/隐藏
+                          if (!_isLoading && sidebarConfig.showHeatmap)
+                            AnimatedMenuWidget(
+                              index: 1,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
+                                margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                                padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
+                                  color: backgroundColor,
                                   borderRadius: BorderRadius.circular(12),
-                                  border:
-                                      Border.all(color: Colors.red.shade200),
+                                  boxShadow: AppTheme.neuCardShadow(
+                                    isDark: isDarkMode,
+                                  ),
                                 ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(
-                                      Icons.logout_rounded,
-                                      color: Colors.red.shade400,
-                                      size: 20,
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(3),
+                                          decoration: BoxDecoration(
+                                            color: (isDarkMode
+                                                    ? AppTheme.primaryLightColor
+                                                    : AppTheme.primaryColor)
+                                                .withValues(alpha: 0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                          child: Icon(
+                                            Icons.insights_rounded,
+                                            size: 11,
+                                            color: isDarkMode
+                                                ? AppTheme.primaryLightColor
+                                                : AppTheme.primaryColor,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Expanded(
+                                          child: Text(
+                                            AppLocalizationsSimple.of(context)
+                                                    ?.activityLog ??
+                                                '活动记录',
+                                            style: AppTextStyles.custom(
+                                              context,
+                                              13,
+                                              fontWeight: FontWeight.w600,
+                                              color: isDarkMode
+                                                  ? AppTheme
+                                                      .darkTextPrimaryColor
+                                                  : AppTheme.textPrimaryColor,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      AppLocalizationsSimple.of(context)
-                                              ?.logoutButton ??
-                                          '退出登录',
-                                      style: AppTextStyles.titleMedium(
-                                        context,
-                                        color: Colors.red.shade400,
-                                        fontWeight: FontWeight.w500,
+                                    // 热力图
+                                    const SizedBox(height: 8),
+                                    RepaintBoundary(
+                                      child: Heatmap(
+                                        notes: notes,
+                                        cellColor: isDarkMode
+                                            ? Colors.grey[800]
+                                            : Colors.grey[100],
+                                        activeColor: isDarkMode
+                                            ? AppTheme.primaryLightColor
+                                                .withValues(alpha: 0.9)
+                                            : AppTheme.primaryColor
+                                                .withValues(alpha: 0.9),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
+
+                          // 分类标题
+                          AnimatedMenuWidget(
+                            index: 2,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                AppLocalizationsSimple.of(context)
+                                        ?.functionMenu ??
+                                    '功能菜单',
+                                style: AppTextStyles.bodyMedium(
+                                  context,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDarkMode
+                                      ? AppTheme.darkTextPrimaryColor
+                                          .withValues(
+                                          alpha: 0.8,
+                                        ) // 使用更亮的颜色提高对比度
+                                      : AppTheme.textSecondaryColor,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
                           ),
+
+                          // 🎯 动态菜单区（根据用户配置生成）
+                          // 参考Apple/Notion：允许用户自定义侧边栏显示
+                          ..._buildDynamicMenuItems(
+                            context,
+                            currentPath,
+                            sidebarConfig,
+                            notes,
+                            excludePinned: true,
+                          ),
+
+                          // 滚动区底部留白，最后一项不贴固定区
+                          const SizedBox(height: 16),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // 底部固定操作区：设置 + 退出登录钉在 SafeArea 内，
+                  // 上方内容独立滚动，尾部常用项永不被折叠线切掉。
+                  Container(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(
+                          color: (isDarkMode ? Colors.white : Colors.black)
+                              .withValues(alpha: 0.08),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                    padding: const EdgeInsets.only(top: 8, bottom: 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (pinnedSettingsItem != null) pinnedSettingsItem,
+                        // 退出登录按钮，只在登录模式下显示
+                        if (isLoggedIn)
+                          AnimatedMenuWidget(
+                            index: 8,
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () {
+                                    // 显示退出登录对话框
+                                    _showLogoutDialog(context);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: Colors.red.shade200,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.logout_rounded,
+                                          color: Colors.red.shade400,
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          AppLocalizationsSimple.of(context)
+                                                  ?.logoutButton ??
+                                              '退出登录',
+                                          style: AppTextStyles.titleMedium(
+                                            context,
+                                            color: Colors.red.shade400,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
