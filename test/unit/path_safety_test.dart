@@ -78,6 +78,32 @@ void main() {
     });
   });
 
+  group('isTrustedUpdateUrl', () {
+    test('https 自有域名与本仓 GitHub 发布页放行', () {
+      expect(isTrustedUpdateUrl('https://api.didichou.site/app.apk'), isTrue);
+      expect(isTrustedUpdateUrl('https://didichou.site/app.apk'), isTrue);
+      expect(
+        isTrustedUpdateUrl(
+          'https://github.com/yyyyymmmmm/InkRoot/releases/download/v1/app.apk',
+        ),
+        isTrue,
+      );
+    });
+
+    test('http、仿冒域名、他人仓库拒绝', () {
+      expect(isTrustedUpdateUrl('http://api.didichou.site/app.apk'), isFalse);
+      expect(
+        isTrustedUpdateUrl('https://didichou.site.evil.com/app.apk'),
+        isFalse,
+      );
+      expect(
+        isTrustedUpdateUrl('https://github.com/evil/InkRoot/app.apk'),
+        isFalse,
+      );
+      expect(isTrustedUpdateUrl('https://example.com/app.apk'), isFalse);
+    });
+  });
+
   group('isPrivateOrLocalHost', () {
     test('私网与本机识别', () {
       expect(isPrivateOrLocalHost('127.0.0.1'), isTrue);

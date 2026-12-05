@@ -19,6 +19,7 @@ import 'package:inkroot/services/note_actions_service.dart';
 import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/utils/image_cache_manager.dart'; // 🔥 添加长期缓存管理器
 import 'package:inkroot/utils/memos_content_helper.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:inkroot/utils/tag_path_utils.dart';
 import 'package:inkroot/utils/tag_utils.dart' as tag_utils;
@@ -187,6 +188,10 @@ class _NoteCardState extends State<NoteCard>
                               },
                       // 🎯 链接点击 - 打开浏览器
                       onLinkTap: (url) async {
+                        // Markdown 链接 scheme 白名单：http/https/mailto。
+                        if (!isSafeLaunchUrl(url)) {
+                          return;
+                        }
                         final uri = Uri.tryParse(url);
                         if (uri != null && await canLaunchUrl(uri)) {
                           await launchUrl(

@@ -27,7 +27,7 @@ String? resolveWithinDirectory(String baseDir, String candidate) {
       return null;
     }
     pathPart = Uri.decodeComponent(uri.path);
-  } else if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(pathPart)) {
+  } else if (RegExp('^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(pathPart)) {
     // http/https 等远程 URL 不是本地路径。
     return null;
   }
@@ -99,4 +99,23 @@ bool isSafeLaunchUrl(String url) {
     default:
       return false;
   }
+}
+
+/// 更新下载 URL 白名单：https 且主机为自有域名或本仓 GitHub 发布页。
+/// 更新响应未签名，下载地址全由服务器下发，必须在此收口，
+/// 防止服务器被攻陷/中间人把用户导向任意 APK。
+bool isTrustedUpdateUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+    return false;
+  }
+  final host = uri.host.toLowerCase();
+  if (host == 'didichou.site' || host.endsWith('.didichou.site')) {
+    return true;
+  }
+  if (host == 'github.com' &&
+      uri.path.startsWith('/yyyyymmmmm/InkRoot/')) {
+    return true;
+  }
+  return false;
 }

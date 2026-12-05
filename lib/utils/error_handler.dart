@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:inkroot/config/app_config.dart' as Config;
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 /// 🚀 大厂标准：统一错误处理器
@@ -12,69 +10,6 @@ class ErrorHandler {
   ErrorHandler._internal();
   // 单例模式
   static final ErrorHandler _instance = ErrorHandler._internal();
-
-  /// 初始化错误监控
-  static Future<void> initialize({
-    required String environment,
-    String? userId,
-  }) async {
-    // 配置 Sentry
-    await SentryFlutter.init(
-      (options) {
-        // DSN从环境变量读取（不要hardcode）
-        options.dsn = const String.fromEnvironment(
-          'SENTRY_DSN',
-        );
-
-        // 环境标识：development, staging, production
-        options.environment = environment;
-
-        // 采样率配置
-        options.tracesSampleRate = environment == 'production' ? 0.2 : 1.0;
-
-        // 🚀 大厂标准：在所有环境都启用（通过beforeSend过滤）
-
-        // 添加全局上下文
-        options.beforeSend = (event, hint) async {
-          // 只在生产环境上报
-          if (environment != 'production') {
-            return null; // 不上报
-          }
-
-          // 过滤敏感信息
-          final sanitizedEvent = _sanitizeEvent(event);
-
-          // 添加自定义标签
-          return sanitizedEvent.copyWith(
-            tags: {
-              ...?sanitizedEvent.tags,
-              'app_version': Config.AppConfig.appVersion,
-              'platform': Platform.operatingSystem,
-            },
-          );
-        };
-
-        // 设置发布版本
-        options.release =
-            '${Config.AppConfig.appName}@${Config.AppConfig.appVersion}';
-
-        // 设置分布标识（可选）
-        options.dist = Config.AppConfig.buildNumber.toString();
-
-        // 附加上下文
-        options.attachStacktrace = true;
-        options.attachScreenshot = true; // 崩溃时自动截图
-
-        // 调试模式下打印详细日志
-        options.debug = !kReleaseMode;
-      },
-    );
-
-    // 设置用户信息
-    if (userId != null) {
-      setUser(userId);
-    }
-  }
 
   /// 设置当前用户信息
   static void setUser(String userId, {String? username, String? email}) {
@@ -236,13 +171,6 @@ class ErrorHandler {
     }
   }
 
-  /// 过滤敏感信息
-  static SentryEvent _sanitizeEvent(SentryEvent event) {
-    // 移除可能包含敏感信息的字段
-    // 例如：密码、token、手机号等
-    return event;
-  }
-
   /// 转换为Map（Sentry要求）
   static Map<String, dynamic> _convertToMap(value) {
     if (value is Map<String, dynamic>) {
@@ -334,11 +262,7 @@ class DatabaseError implements Exception {
 /// void main() async {
 ///   WidgetsFlutterBinding.ensureInitialized();
 ///
-///   // 初始化错误监控
-///   await ErrorHandler.initialize(
-///     environment: kReleaseMode ? 'production' : 'development',
-///   );
-///
+///   // Sentry 初始化在 main.dart 中完成（单一真源）
 ///   // 初始化全局错误捕获
 ///   GlobalErrorCatcher.initialize();
 ///

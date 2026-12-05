@@ -10,6 +10,7 @@ import 'package:inkroot/providers/app_provider.dart';
 import 'package:inkroot/services/reminder_notification_service.dart';
 import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/themes/app_typography.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/responsive_utils.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:provider/provider.dart';
@@ -1117,7 +1118,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                 ? announcement.actionUrls!['android']
                                 : announcement.actionUrls!['ios'];
 
-                            if (url != null) {
+                            // 公告 actionUrls 来自服务器：只允许
+                            // http/https/mailto，拒绝 javascript:/intent: 等。
+                            if (url != null && isSafeLaunchUrl(url)) {
                               launchUrl(Uri.parse(url));
                             }
                             Navigator.pop(context);

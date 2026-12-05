@@ -14,6 +14,7 @@ import 'package:inkroot/services/ai_review_service.dart';
 import 'package:inkroot/services/intelligent_related_notes_service.dart';
 import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/utils/logger.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:inkroot/utils/tag_path_utils.dart';
 import 'package:inkroot/utils/tag_utils.dart' as tag_utils;
@@ -90,7 +91,10 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
         return;
       }
 
-      // 处理外部链接
+      // 处理外部链接（scheme 白名单：http/https/mailto）
+      if (!isSafeLaunchUrl(href)) {
+        return;
+      }
       final uri = Uri.parse(href);
       if (await canLaunchUrl(uri)) {
         await launchUrl(
