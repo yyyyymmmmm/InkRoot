@@ -4,6 +4,54 @@ import 'package:flutter/foundation.dart';
 import 'package:inkroot/models/webdav_config.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
 
+/// WebDAV 请求失败（带 HTTP 状态码）。
+///
+/// 调用方必须据此区分 404（远程不存在，可视为首次同步）与
+/// 401/403/5xx/网络错误（必须中止，绝不能当首次同步覆盖远程）。
+class WebDavException implements Exception {
+  const WebDavException({required this.message, this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  bool get isNotFound => statusCode == 404;
+
+  @override
+  String toString() =>
+      'WebDavException(statusCode: $statusCode, message: $message)';
+}
+
+/// 从底层错误中提取 HTTP 状态码（webdav_client 抛 DioError，
+/// 其 response.statusCode 为真实状态；不引入 dio 直接依赖，用动态读取）。
+int? webDavStatusCodeOf(Object error) {
+  if (error is WebDavException) {
+    return error.statusCode;
+  }
+  try {
+    final dynamic dynamicError = error;
+    final dynamic response = dynamicError.response;
+    final dynamic statusCode = response?.statusCode;
+    if (statusCode is int) {
+      return statusCode;
+    }
+  } on Object {
+    // 不是带 response 的错误类型。
+  }
+  return null;
+}
+
+bool isWebDavNotFound(Object error) => webDavStatusCodeOf(error) == 404;
+
+WebDavException wrapWebDavError(Object error, String action) {
+  if (error is WebDavException) {
+    return error;
+  }
+  return WebDavException(
+    message: '$action失败: $error',
+    statusCode: webDavStatusCodeOf(error),
+  );
+}
+
 /// WebDAV 客户端服务
 ///
 /// 提供与 WebDAV 服务器通信的基础功能
@@ -15,6 +63,11 @@ class WebDavService {
   Future<void> initialize(WebDavConfig config) async {
     if (!config.isValid) {
       throw Exception('WebDAV 配置无效');
+    }
+    // 传输安全在服务层强制执行：恢复/导入的配置也不能绕过设置页校验，
+    // 避免密码经公网 http 明文发送。
+    if (!config.usesSecureTransport) {
+      throw Exception('WebDAV 服务器必须使用 HTTPS（本机/内网 HTTP 除外）');
     }
 
     _config = config;
@@ -75,37 +128,29 @@ class WebDavService {
     }
   }
 
-  /// 检查文件/文件夹是否存在
+  /// 检查文件/文件夹是否存在。
+  ///
+  /// 只有确凿的 404 / 父目录列表中无此文件才返回 false；
+  /// 鉴权失败、网络错误等一律抛出，绝不伪装成"不存在"
+  /// （否则上层会把远程当空并覆盖）。
   Future<bool> exists(String path) async {
+    if (_client == null) {
+      throw Exception('客户端未初始化');
+    }
     try {
-      if (_client == null) {
-        throw Exception('客户端未初始化');
-      }
-
-      // 🔧 大厂标准：使用 ping 方法检查文件是否存在（适用于文件和目录）
-      // ping 方法会发送 HEAD 请求，比 readDir 更轻量且适用于文件
-      await _client!.ping();
-
-      // 尝试获取文件/目录的属性信息
-      try {
-        // 如果是目录（以 / 结尾），使用 readDir
-        if (path.endsWith('/')) {
-          await _client!.readDir(path);
-        } else {
-          // 如果是文件，尝试读取文件列表中是否包含该文件
-          final parentPath = path.substring(0, path.lastIndexOf('/') + 1);
-          final fileName = path.substring(path.lastIndexOf('/') + 1);
-          final files = await _client!.readDir(parentPath);
-
-          // 检查文件是否在列表中
-          return files.any((file) => file.name == fileName);
-        }
+      if (path.endsWith('/')) {
+        await _client!.readDir(path);
         return true;
-      } on Object {
+      }
+      final parentPath = path.substring(0, path.lastIndexOf('/') + 1);
+      final fileName = path.substring(path.lastIndexOf('/') + 1);
+      final files = await _client!.readDir(parentPath);
+      return files.any((file) => file.name == fileName);
+    } on Object catch (e) {
+      if (isWebDavNotFound(e)) {
         return false;
       }
-    } on Object {
-      return false;
+      throw wrapWebDavError(e, '检查远程路径是否存在');
     }
   }
 
@@ -189,34 +234,29 @@ class WebDavService {
     }
   }
 
-  /// 下载文件（文本）
+  /// 下载文件（文本）。失败抛 [WebDavException] 并保留 HTTP 状态码，
+  /// 上层据此区分 404 与其它错误。
   Future<String> downloadFile(String remotePath) async {
+    if (_client == null) {
+      throw Exception('客户端未初始化');
+    }
     try {
-      if (_client == null) {
-        throw Exception('客户端未初始化');
-      }
-
       final bytes = await _client!.read(remotePath);
-      final content = utf8.decode(bytes);
-
-      return content;
-    } on Object {
-      rethrow;
+      return utf8.decode(bytes);
+    } on Object catch (e) {
+      throw wrapWebDavError(e, '下载远程文件');
     }
   }
 
   /// 下载二进制文件（图片等）
   Future<List<int>> downloadBinaryFile(String remotePath) async {
+    if (_client == null) {
+      throw Exception('客户端未初始化');
+    }
     try {
-      if (_client == null) {
-        throw Exception('客户端未初始化');
-      }
-
-      final bytes = await _client!.read(remotePath);
-
-      return bytes;
-    } on Object {
-      rethrow;
+      return await _client!.read(remotePath);
+    } on Object catch (e) {
+      throw wrapWebDavError(e, '下载远程文件');
     }
   }
 
@@ -248,20 +288,23 @@ class WebDavService {
     }
   }
 
-  /// 获取文件信息
+  /// 获取文件信息。只有 404 返回 null，鉴权/网络错误抛出，
+  /// 不得伪装成"文件不存在"。
   Future<webdav.File?> getFileInfo(String path) async {
+    if (_client == null) {
+      throw Exception('客户端未初始化');
+    }
     try {
-      if (_client == null) {
-        throw Exception('客户端未初始化');
-      }
-
       final list = await _client!.readDir(path);
       if (list.isNotEmpty) {
         return list.first;
       }
       return null;
-    } on Object {
-      return null;
+    } on Object catch (e) {
+      if (isWebDavNotFound(e)) {
+        return null;
+      }
+      throw wrapWebDavError(e, '获取远程文件信息');
     }
   }
 
