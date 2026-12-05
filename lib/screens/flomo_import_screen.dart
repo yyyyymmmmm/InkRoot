@@ -13,6 +13,7 @@ import 'package:inkroot/providers/app_provider.dart';
 import 'package:inkroot/services/database_service.dart';
 import 'package:inkroot/services/preferences_service.dart';
 import 'package:inkroot/themes/app_theme.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
@@ -1144,7 +1145,12 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
         totalImages += imagePaths.length;
 
         for (final relativeImagePath in imagePaths) {
-          final sourceImagePath = path.join(baseDir, relativeImagePath);
+          // HTML 里的图片路径不可信：限定在导出目录内，../../ 穿越拒绝。
+          final sourceImagePath =
+              resolveWithinDirectory(baseDir, relativeImagePath);
+          if (sourceImagePath == null) {
+            continue;
+          }
           final sourceImageFile = File(sourceImagePath);
 
           if (await sourceImageFile.exists()) {
@@ -1472,14 +1478,24 @@ class _FlomoImportScreenState extends State<FlomoImportScreen> {
 
             for (final relativeImagePath in imagePaths) {
               try {
-                // 构建源图片的完整路径
-                final sourceImagePath = path.join(htmlDir, relativeImagePath);
+                // HTML 里的图片路径不可信：限定在导出目录内，
+                // ../../ 穿越与绝对路径一律拒绝，杜绝任意文件读取。
+                final sourceImagePath =
+                    resolveWithinDirectory(htmlDir, relativeImagePath);
+                if (sourceImagePath == null) {
+                  continue;
+                }
                 final sourceImageFile = File(sourceImagePath);
 
                 if (await sourceImageFile.exists()) {
                   // 生成新的图片文件名
                   final timestamp = DateTime.now().millisecondsSinceEpoch;
-                  final extension = path.extension(relativeImagePath);
+                  final rawExtension = path
+                      .extension(relativeImagePath)
+                      .toLowerCase()
+                      .replaceAll(RegExp('[^a-z0-9.]'), '');
+                  final extension =
+                      rawExtension.length > 1 ? rawExtension : '.jpg';
                   final newFileName =
                       'flomo_${timestamp}_$importedImageCount$extension';
                   final targetImagePath =

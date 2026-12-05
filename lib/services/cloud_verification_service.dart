@@ -10,6 +10,10 @@ import 'package:inkroot/models/cloud_verification_models.dart';
 class CloudVerificationService {
   /// 获取应用配置
   Future<CloudAppConfigResponse?> fetchAppConfig() async {
+    if (!AppConfig.enableCloudVerification) {
+      // 未注入构建密钥时降级为不可用，不使用任何硬编码默认值。
+      return null;
+    }
     try {
       final timestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final check = _generateCheck('ini', timestamp);
@@ -23,7 +27,6 @@ class CloudVerificationService {
         },
       );
 
-      debugPrint('CloudVerification: 请求应用配置 - $uri');
 
       final response = await http.get(
         uri,
@@ -34,7 +37,6 @@ class CloudVerificationService {
       ).timeout(const Duration(seconds: 15));
 
       debugPrint('CloudVerification: 应用配置响应状态码 - ${response.statusCode}');
-      debugPrint('CloudVerification: 应用配置响应内容 - ${response.body}');
 
       if (response.statusCode == 200) {
         final Map<String, dynamic> data = json.decode(response.body);
@@ -51,6 +53,9 @@ class CloudVerificationService {
 
   /// 获取应用公告
   Future<CloudNoticeResponse?> fetchAppNotice() async {
+    if (!AppConfig.enableCloudVerification) {
+      return null;
+    }
     try {
       final timestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final check = _generateCheck('notice', timestamp);
@@ -64,7 +69,6 @@ class CloudVerificationService {
         },
       );
 
-      debugPrint('CloudVerification: 请求应用公告 - $uri');
 
       final response = await http.get(
         uri,
@@ -75,7 +79,6 @@ class CloudVerificationService {
       ).timeout(const Duration(seconds: 15));
 
       debugPrint('CloudVerification: 应用公告响应状态码 - ${response.statusCode}');
-      debugPrint('CloudVerification: 应用公告响应内容 - ${response.body}');
 
       if (response.statusCode == 200) {
         final Map<String, dynamic> data = json.decode(response.body);

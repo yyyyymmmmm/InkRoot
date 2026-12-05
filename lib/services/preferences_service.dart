@@ -10,7 +10,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class PreferencesService {
   factory PreferencesService() => _instance;
 
-  PreferencesService._internal();
+  PreferencesService._internal() : _storage = _defaultStorage;
+
+  /// Test seam: inject an in-memory secure-storage fake.
+  @visibleForTesting
+  PreferencesService.forTesting(FlutterSecureStorage storage)
+      : _storage = storage;
+
   static final PreferencesService _instance = PreferencesService._internal();
 
   // 🚀 使用统一配置管理（向后兼容，值不变）
@@ -34,7 +40,9 @@ class PreferencesService {
   static const String _customServerUrlKey = 'custom_server_url';
 
   // 🔒 安全存储配置：卸载时自动清除数据（符合银行App标准）
-  final _storage = const FlutterSecureStorage(
+  final FlutterSecureStorage _storage;
+
+  static const _defaultStorage = FlutterSecureStorage(
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock,
       // 🔥 关键：设置为 true，卸载时自动删除 Keychain 数据
@@ -103,6 +111,11 @@ class PreferencesService {
     final token = config.lastToken?.trim();
     if (token != null && token.isNotEmpty) {
       await _storage.write(key: _authTokenKey, value: token);
+    } else {
+      // Symmetric with the AI/iFlytek keys below: a config without a
+      // token must clear the stored one, otherwise logout resurrects it
+      // on the next saveAppConfig.
+      await _storage.delete(key: _authTokenKey);
     }
 
     final aiApiKey = config.aiApiKey?.trim();
@@ -180,12 +193,15 @@ class PreferencesService {
     );
   }
 
-  // 保存用户信息
-  Future<void> saveUser(User user) async {
+  /// 保存用户信息。Token 只在 [remember] 为 true 时落盘；
+  /// 不记住登录时显式删除已存 token，避免旧 token 被复活。
+  Future<void> saveUser(User user, {bool remember = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final token = user.token?.trim();
-    if (token != null && token.isNotEmpty) {
+    if (remember && token != null && token.isNotEmpty) {
       await _storage.write(key: _authTokenKey, value: token);
+    } else if (!remember) {
+      await _storage.delete(key: _authTokenKey);
     }
     final userJson = jsonEncode(user.toJson());
     await prefs.setString(_userKey, userJson);
@@ -326,10 +342,14 @@ class PreferencesService {
 
     if (username != null) {
       futures.add(_storage.write(key: _usernameKey, value: username));
+    } else {
+      futures.add(_storage.delete(key: _usernameKey));
     }
 
     if (password != null) {
       futures.add(_storage.write(key: _passwordKey, value: password));
+    } else {
+      futures.add(_storage.delete(key: _passwordKey));
     }
 
     await Future.wait(futures);
@@ -350,20 +370,35 @@ class PreferencesService {
     };
   }
 
-  // 清除登录信息
+  /// 只清除 auth/refresh token，保留服务器地址与记住的账号密码
+  /// （退出登录但选择了记住密码时使用）。
+  Future<void> clearAuthTokens() async {
+    await Future.wait([
+      _storage.delete(key: _authTokenKey),
+      _storage.delete(key: _refreshTokenKey),
+    ]);
+  }
+
+  /// 清除全部登录信息：token、refresh token、服务器地址、用户名、密码。
+  /// 不触碰 AI / 讯飞 / WebDAV / Notion 等集成凭据。
   Future<void> clearLoginInfo() async {
     await Future.wait([
       _storage.delete(key: _authTokenKey),
       _storage.delete(key: _refreshTokenKey),
       _storage.delete(key: _serverUrlKey),
+      _storage.delete(key: _usernameKey),
+      _storage.delete(key: _passwordKey),
     ]);
   }
 
-  // 🔥 清除所有敏感数据（包括密码）- 用于退出登录或首次启动清理
+  /// 清除登录相关的安全存储（按 key 精确删除）。
+  ///
+  /// 历史实现用 deleteAll()，会误删 AI key、讯飞 secret、WebDAV 密码、
+  /// Notion token 等集成凭据；现在只删登录类 key。
   Future<void> clearAllSecureData() async {
     try {
-      await _storage.deleteAll();
-      debugPrint('🗑️ [Security] 已清除所有 Keychain 数据');
+      await clearLoginInfo();
+      debugPrint('🗑️ [Security] 已清除登录类 Keychain 数据（保留集成凭据）');
     } on Object catch (e) {
       debugPrint('⚠️  [Security] 清除 Keychain 数据失败: $e');
     }

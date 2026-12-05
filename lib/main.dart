@@ -22,6 +22,7 @@ import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/utils/error_handler.dart';
 import 'package:inkroot/utils/image_cache_manager.dart';
 import 'package:inkroot/utils/logger.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/responsive_utils.dart';
 import 'package:inkroot/utils/shared_payload_utils.dart';
 import 'package:inkroot/utils/tag_path_utils.dart';
@@ -501,8 +502,9 @@ class _MyAppState extends State<MyApp> {
       final currentVersion = Config.AppConfig.appVersion;
 
       // 获取服务器版本
-      final response =
-          await http.get(Uri.parse(Config.AppConfig.getCloudNoticeUrl()));
+      final response = await http
+          .get(Uri.parse(Config.AppConfig.getCloudNoticeUrl()))
+          .timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -591,10 +593,13 @@ class _MyAppState extends State<MyApp> {
                 onPressed: () async {
                   Navigator.pop(context);
                   final downloadUrls =
-                      versionInfo['downloadUrls'] as Map<String, dynamic>;
-                  final url = downloadUrls['android'] as String;
+                      versionInfo['downloadUrls'] as Map<String, dynamic>?;
+                  final url = downloadUrls?['android']?.toString() ?? '';
                   try {
-                    if (await canLaunchUrl(Uri.parse(url))) {
+                    // 更新响应未签名：下载地址只允许 https 自有域名/
+                    // 本仓 GitHub 发布页，拒绝服务器下发的任意地址。
+                    if (isTrustedUpdateUrl(url) &&
+                        await canLaunchUrl(Uri.parse(url))) {
                       await launchUrl(
                         Uri.parse(url),
                         mode: LaunchMode.externalApplication,

@@ -9,8 +9,53 @@ import 'package:inkroot/models/announcement_model.dart';
 import 'package:inkroot/providers/app_provider.dart';
 import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/utils/responsive_utils.dart';
+import 'package:inkroot/utils/server_url.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:provider/provider.dart';
+
+/// Normalizes a user-typed Memos server address via the single
+/// normalization entry point in `utils/server_url.dart` (bare private
+/// IP/localhost defaults to http, public hosts to https, sub-paths and
+/// IPv6 preserved, trailing slashes/query/fragment dropped).
+///
+/// Returns the trimmed input (trailing slashes stripped) when it cannot
+/// be normalized, so form validation can report the problem instead of
+/// this helper throwing during build.
+String normalizeServerUrlInput(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return trimmed;
+  }
+  try {
+    return normalizeServerUrl(trimmed).url;
+  } on FormatException {
+    return trimmed.replaceAll(RegExp(r'/+$'), '');
+  }
+}
+
+/// True when the (normalized) address would send credentials in cleartext.
+bool isCleartextServerUrl(String raw) =>
+    normalizeServerUrlInput(raw).startsWith('http://');
+
+/// Form validator for the custom server field. http/IP self-hosted
+/// servers are allowed; cleartext is warned about in the UI, not blocked.
+String? validateServerUrlInput(String? value) {
+  final trimmed = value?.trim() ?? '';
+  if (trimmed.isEmpty) {
+    return '请填写服务器地址，例如：https://demo.memos.app 或 192.168.1.100:5230';
+  }
+  if (trimmed.contains(RegExp(r'\s'))) {
+    return '地址格式不对，示例：https://demo.memos.app 或 192.168.1.100:5230';
+  }
+  final normalized = normalizeServerUrlInput(trimmed);
+  final uri = Uri.tryParse(normalized);
+  if (uri == null ||
+      uri.host.isEmpty ||
+      (uri.scheme != 'http' && uri.scheme != 'https')) {
+    return '地址格式不对，示例：https://demo.memos.app 或 192.168.1.100:5230';
+  }
+  return null;
+}
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -287,6 +332,8 @@ class _LoginScreenState extends State<LoginScreen>
 
   // 🎯 大厂标准：处理自定义服务器地址变化
   Future<void> _onCustomServerUrlChanged(String url) async {
+    // Rebuild so the cleartext warning tracks the input.
+    setState(() {});
     final appProvider = Provider.of<AppProvider>(context, listen: false);
     final prefsService = appProvider.preferencesService;
 
@@ -341,7 +388,7 @@ class _LoginScreenState extends State<LoginScreen>
     try {
       final appProvider = Provider.of<AppProvider>(context, listen: false);
       final serverUrl = _useCustomServer
-          ? _serverController.text.trim()
+          ? normalizeServerUrlInput(_serverController.text)
           : AppConfig.officialMemosServer;
       final username = _usernameController.text.trim();
       final password = _passwordController.text.trim();
@@ -1502,18 +1549,9 @@ class _LoginScreenState extends State<LoginScreen>
               ),
               keyboardType: TextInputType.url,
               onChanged: _onCustomServerUrlChanged,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return '请填写服务器地址，例如：https://demo.memos.app';
-                }
-                if (!value.startsWith('http://') &&
-                    !value.startsWith('https://')) {
-                  return '地址格式不对，需要以 https:// 开头\n示例：https://demo.memos.app';
-                }
-                return null;
-              },
+              validator: validateServerUrlInput,
               decoration: InputDecoration(
-                hintText: 'https://your-memos-server.com',
+                hintText: 'https://demo.memos.app 或 192.168.1.100:5230',
                 hintStyle: TextStyle(
                   color: textSecondary,
                   fontSize: 15,
@@ -1580,6 +1618,30 @@ class _LoginScreenState extends State<LoginScreen>
                 ),
               ),
             ),
+            if (isCleartextServerUrl(_serverController.text)) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: Colors.orange.shade700,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '当前使用 http 明文连接，账号密码与笔记内容在网络上不加密。'
+                      '自建服务器在局域网内可用，公网访问建议改用 https。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.orange.shade800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ],
       );

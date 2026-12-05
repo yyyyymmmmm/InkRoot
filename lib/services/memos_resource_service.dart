@@ -5,12 +5,33 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:inkroot/services/memos_api_service_fixed.dart';
+import 'package:inkroot/utils/server_url.dart';
 import 'package:path/path.dart' as path;
 
 /// Memos资源上传服务
 class MemosResourceService {
-  MemosResourceService({required this.baseUrl, this.token, this.serverVersion});
+  MemosResourceService({
+    required String baseUrl,
+    this.token,
+    this.serverVersion,
+    this.uploadTimeout = const Duration(seconds: 120),
+  }) : baseUrl = _normalizeOrRaw(baseUrl);
+
   final String baseUrl;
+  final Duration uploadTimeout;
+
+  static String _normalizeOrRaw(String url) {
+    try {
+      return normalizeServerUrl(url).url;
+    } on FormatException {
+      var raw = url.trim();
+      while (raw.endsWith('/')) {
+        raw = raw.substring(0, raw.length - 1);
+      }
+      return raw;
+    }
+  }
+
   final String? token;
   final int? serverVersion;
 
@@ -47,9 +68,13 @@ class MemosResourceService {
       }
 
       final fileName = path.basename(imageFile.path);
-      final version =
-          serverVersion ?? await MemosApiServiceFixed.getServerVersion(baseUrl);
-      final attempts = version >= 27
+      final version = serverVersion != null
+          ? MemosServerVersion.fromLegacyInt(serverVersion!)
+          : await MemosApiServiceFixed.detectServerVersion(baseUrl);
+      // 0.27+/26.x 先走 attachments，旧版先走 legacy resource/blob；
+      // 版本未知时按现代档处理（attachments 在前，blob 兜底）。
+      final attachmentsFirst = version?.isAtLeast027 ?? true;
+      final attempts = attachmentsFirst
           ? <Future<Map<String, dynamic>> Function()>[
               () => _uploadAttachmentJson(imageFile, fileName),
               () => _uploadResourceBlob(imageFile, fileName),
@@ -106,8 +131,9 @@ class MemosResourceService {
     );
 
     debugPrint('MemosResourceService: 发送 legacy resource 上传请求到 $uri');
-    final streamedResponse = await request.send();
-    final response = await http.Response.fromStream(streamedResponse);
+    final streamedResponse = await request.send().timeout(uploadTimeout);
+    final response =
+        await http.Response.fromStream(streamedResponse).timeout(uploadTimeout);
     if (response.statusCode == 200 || response.statusCode == 201) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     }
@@ -118,7 +144,11 @@ class MemosResourceService {
     File imageFile,
     String fileName,
   ) async {
-    final uri = Uri.parse('$baseUrl/api/v1/attachments');
+    final version = serverVersion != null
+        ? MemosServerVersion.fromLegacyInt(serverVersion!)
+        : await MemosApiServiceFixed.detectServerVersion(baseUrl);
+    final prefix = version?.apiPrefix ?? '/api/v1';
+    final uri = Uri.parse('$baseUrl$prefix/attachments');
     final mimeType = _mimeTypeFor(fileName);
     final body = {
       'filename': fileName,
@@ -127,14 +157,16 @@ class MemosResourceService {
     };
 
     debugPrint('MemosResourceService: 发送 attachment 上传请求到 $uri');
-    final response = await http.post(
-      uri,
-      headers: {
-        ..._getHeaders(),
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode(body),
-    );
+    final response = await http
+        .post(
+          uri,
+          headers: {
+            ..._getHeaders(),
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(uploadTimeout);
     if (response.statusCode == 200 || response.statusCode == 201) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     }
@@ -237,6 +269,7 @@ class MemosResourceService {
       resourcePath.startsWith('attachments/') ||
       resourcePath.startsWith('/resource/') ||
       resourcePath.startsWith('/api/v1/attachments/') ||
+      resourcePath.startsWith('/api/attachments/') ||
       resourcePath.startsWith('/api/v1/resource/');
 
   static MediaType _mimeTypeFor(String fileName) {

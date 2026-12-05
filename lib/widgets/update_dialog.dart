@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:inkroot/l10n/app_localizations_simple.dart';
 import 'package:inkroot/models/announcement_model.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:inkroot/utils/text_style_helper.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -479,6 +480,13 @@ class _UpdateDialogState extends State<UpdateDialog>
 
     if (url == null || url.isEmpty) {
       debugPrint('UpdateDialog: 更新链接为空或无效');
+      return;
+    }
+
+    // 下载地址由服务器下发，必须过白名单（https 自有域名或本仓
+    // GitHub 发布页），防止服务端被攻破后推送恶意安装包。
+    if (!isTrustedUpdateUrl(url)) {
+      debugPrint('UpdateDialog: 更新链接不在可信白名单内，已拦截');
       return;
     }
 

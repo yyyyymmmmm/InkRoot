@@ -108,7 +108,10 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
         serverUrl: currentUser.serverUrl,
       );
 
-      await _preferencesService.saveUser(updatedUser);
+      await _preferencesService.saveUser(
+        updatedUser,
+        remember: appProvider.appConfig.rememberLogin,
+      );
       await appProvider.setUser(updatedUser);
       if (!mounted) {
         return;
@@ -201,7 +204,10 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
             if (!success) {
               // 如果AppProvider更新失败，手动更新本地状态
               final updatedUser = user.copyWith(avatarUrl: imageUrl);
-              await _preferencesService.saveUser(updatedUser);
+              await _preferencesService.saveUser(
+        updatedUser,
+        remember: appProvider.appConfig.rememberLogin,
+      );
               await appProvider.setUser(updatedUser);
             }
 

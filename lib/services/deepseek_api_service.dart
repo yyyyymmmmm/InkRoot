@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:inkroot/config/app_config.dart' as Config;
 import 'package:inkroot/models/app_config_model.dart';
+import 'package:inkroot/utils/path_safety.dart';
 
 /// DeepSeek API服务
 /// 负责与DeepSeek API进行通信
@@ -26,6 +27,10 @@ class DeepSeekApiService {
     double temperature = 1.0,
     int? maxTokens,
   }) async {
+    // 传输安全在服务层强制：http 公网会明文发送 Bearer key 与笔记全文。
+    if (!usesSecureTransportForUrl(apiUrl)) {
+      return (null, 'API 地址必须使用 HTTPS（本机/内网 HTTP 除外）');
+    }
     try {
       final url = Uri.parse('$apiUrl/chat/completions');
 
@@ -44,7 +49,7 @@ class DeepSeekApiService {
           'Authorization': 'Bearer $apiKey',
         },
         body: jsonEncode(requestBody),
-      );
+      ).timeout(const Duration(seconds: 60));
 
       if (response.statusCode == 200) {
         final data =
@@ -125,6 +130,9 @@ class DeepSeekApiService {
 
   /// 获取模型信息（如果API支持）
   Future<Map<String, dynamic>?> getModelInfo() async {
+    if (!usesSecureTransportForUrl(apiUrl)) {
+      return null;
+    }
     try {
       final url = Uri.parse('$apiUrl/models/$model');
 
@@ -133,7 +141,7 @@ class DeepSeekApiService {
         headers: {
           'Authorization': 'Bearer $apiKey',
         },
-      );
+      ).timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body) as Map<String, dynamic>;

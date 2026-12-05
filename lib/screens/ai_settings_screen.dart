@@ -6,6 +6,7 @@ import 'package:inkroot/providers/app_provider.dart';
 import 'package:inkroot/services/deepseek_api_service.dart';
 import 'package:inkroot/services/iflytek_speech_service.dart';
 import 'package:inkroot/themes/app_theme.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/responsive_utils.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:provider/provider.dart';
@@ -1272,6 +1273,17 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
       return;
     }
 
+    if (!usesSecureTransportForUrl(currentApiUrl)) {
+      SnackBarUtils.showWarning(
+        context,
+        _text(
+          'API 地址必须使用 HTTPS（本机/内网 HTTP 除外），否则密钥与笔记会明文发送',
+          'API URL must use HTTPS (localhost/LAN HTTP excepted)',
+        ),
+      );
+      return;
+    }
+
     if (currentApiKey.isEmpty) {
       SnackBarUtils.showWarning(
         context,
@@ -2171,6 +2183,13 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     if (appProvider.appConfig.aiEnabled) {
       if (apiUrl.isEmpty) {
         SnackBarUtils.showWarning(context, '请输入API地址');
+        return;
+      }
+      if (!usesSecureTransportForUrl(apiUrl)) {
+        SnackBarUtils.showWarning(
+          context,
+          'API 地址必须使用 HTTPS（本机/内网 HTTP 除外），否则密钥与笔记会明文发送',
+        );
         return;
       }
       if (apiKey.isEmpty) {
