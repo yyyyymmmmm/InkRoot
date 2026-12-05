@@ -27,10 +27,11 @@ class AppConfig {
   /// 应用ID
   static const String appId = '10002';
 
-  /// 应用密钥
+  /// 应用密钥：仅构建时注入（--dart-define=CLOUD_VERIFY_APP_KEY=...），
+  /// 源码不带默认值；未注入时云验证自动降级为不可用。
+  /// 注意：客户端密钥可被提取，只能当公开标识，服务端不得信任其 check。
   static const String appKey = String.fromEnvironment(
     'CLOUD_VERIFY_APP_KEY',
-    defaultValue: 'RLu4EGglybXSgRzK',
   );
 
   /// 应用包名
