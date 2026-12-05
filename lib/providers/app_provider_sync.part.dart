@@ -1,8 +1,7 @@
 part of 'app_provider.dart';
 
 extension AppProviderSyncPart on AppProvider {
-  String? get _accountCreator =>
-      _user == null ? null : 'users/${_user!.id}';
+  String? get _accountCreator => _user == null ? null : 'users/${_user!.id}';
 
   // 从服务器获取笔记
   Future<SyncResult> fetchNotesFromServer() async {
@@ -69,8 +68,7 @@ extension AppProviderSyncPart on AppProvider {
 
       var addedUnsyncedCount = 0;
       for (var note in unsyncedNotes) {
-        final isDuplicate =
-            serverNoteHashes.contains(_calculateNoteHash(note));
+        final isDuplicate = serverNoteHashes.contains(_calculateNoteHash(note));
         final hasIdConflict =
             serverNoteIds.contains(note.id) && !note.id.startsWith('local_');
         if (!isDuplicate) {
