@@ -439,8 +439,9 @@ class AppConfig {
   /// 官方网站
   static const String officialWebsite = 'https://inkroot.cn/';
 
-  /// 用户反馈地址
-  static const String feedbackUrl = '$apiBaseUrl/feedback';
+  /// 用户反馈地址：与 OneDay 共用的反馈中台（Cloudflare Worker），
+  /// 以 payload 的 app=inkroot 区分应用，返回 IR- 工单号。
+  static const String feedbackUrl = 'https://feedback.inkroot.cn/feedback';
 
   /// 帮助文档地址
   static const String helpDocUrl = '$officialWebsite/help';
