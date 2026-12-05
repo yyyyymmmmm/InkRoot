@@ -275,8 +275,8 @@ class LegalDocumentScreen extends StatelessWidget {
         _LegalSection(
           title: isZh ? '自部署服务' : 'Self-Hosted Services',
           content: isZh
-              ? '使用官方服务器时，账号资料、笔记、附件和同步记录会保存在官方服务器上，用于提供登录、同步、公告和必要的服务维护。使用自部署 Memos、WebDAV 或第三方 AI 服务时，相关数据由你选择的服务处理，InkRoot 无法直接管理这些服务中的账号和数据。'
-              : 'When you use the official server, account profile, notes, attachments, and sync records are stored on the official server to provide sign-in, sync, notices, and necessary service maintenance. When you use self-hosted Memos, WebDAV, or third-party AI services, the selected service processes the related data, and InkRoot cannot directly manage accounts or data in those services.',
+              ? 'InkRoot 不提供官方服务器，账号与数据都在你自己的 Memos 服务器上。使用自部署 Memos、WebDAV 或第三方 AI 服务时，相关数据由你选择的服务处理，InkRoot 无法直接管理这些服务中的账号和数据。'
+              : 'InkRoot does not provide an official server; your account and data live on your own Memos server. When you use self-hosted Memos, WebDAV, or third-party AI services, the selected service processes the related data, and InkRoot cannot directly manage accounts or data in those services.',
         ),
         _LegalSection(
           title: isZh ? '第三方服务' : 'Third-Party Services',
@@ -315,8 +315,8 @@ class LegalDocumentScreen extends StatelessWidget {
         _LegalSection(
           title: isZh ? '服务说明' : 'Service Description',
           content: isZh
-              ? '${AppConfig.appName} 是面向个人记录和 Memos 用户的跨平台客户端，提供笔记创建、编辑、标签、图片、离线记录、同步、备份、导入导出、提醒和可选 AI 辅助功能。你可以使用本地模式、官方服务器或自部署服务。'
-              : '${AppConfig.appName} is a cross-platform client for personal capture and Memos users, providing note creation, editing, tags, images, offline capture, sync, backup, import/export, reminders, and optional AI assistance. You can use local mode, the official server, or self-hosted services.',
+              ? '${AppConfig.appName} 是面向个人记录和 Memos 用户的跨平台客户端，提供笔记创建、编辑、标签、图片、离线记录、同步、备份、导入导出、提醒和可选 AI 辅助功能。你可以使用本地模式，或连接自己的 Memos 服务器。'
+              : '${AppConfig.appName} is a cross-platform client for personal capture and Memos users, providing note creation, editing, tags, images, offline capture, sync, backup, import/export, reminders, and optional AI assistance. You can use local mode, or connect to your own Memos server.',
         ),
         _LegalSection(
           title: isZh ? '用户责任' : 'User Responsibilities',
