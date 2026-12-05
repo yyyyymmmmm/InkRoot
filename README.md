@@ -99,6 +99,25 @@ dart tool/inkroot.dart release v1.1.13
 
 这个命令会创建并推送版本 tag。GitHub Actions 收到 tag 后自动执行检查、构建并发布 Android APK/AAB、iOS、macOS、Windows 和 Linux 产物。
 
+## 远程配置（更新检查与公告）
+
+App 的更新提示与公告不依赖自有服务器，读仓内静态文件
+[`config/remote-config.json`](config/remote-config.json)，
+客户端双源拉取（jsDelivr CDN 主源，国内有节点；GitHub raw 备源），
+双源皆失败时静默，不影响使用。
+
+改配置 = 改该 JSON 并推 `main`，无需发版：
+
+- `latestVersion` / `downloadUrl` / `releaseNotes`：发新版时同步 bump，
+  `downloadUrl` 指向本仓 GitHub release 页。
+- `announcement`：`{title, body, url}` 或 `null`（无公告）。
+- `minSupportedVersion`：低于此版本的客户端强制更新，空字符串为不强制。
+
+注意 jsDelivr 对 `@main` 有缓存，改动生效可能延迟数小时；
+急需生效时可访问
+`https://purge.jsdelivr.net/gh/yyyyymmmmm/InkRoot@main/config/remote-config.json`
+手动刷新缓存。
+
 ## 文档
 
 - [项目结构与构建指南](docs/PROJECT_STRUCTURE_AND_BUILD.md)
