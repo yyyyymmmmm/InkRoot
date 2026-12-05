@@ -327,8 +327,8 @@ class LegalDocumentScreen extends StatelessWidget {
         _LegalSection(
           title: isZh ? '数据所有权' : 'Data Ownership',
           content: isZh
-              ? '你的笔记和附件归你所有。应用不会声明对你的内容拥有权利。你应自行备份重要数据；官方服务器、自部署服务、WebDAV、AI 或其他第三方服务中的数据安全和可用性，分别由对应服务规则、服务提供方或你本人负责。'
-              : 'Your notes and attachments belong to you. The app does not claim ownership of your content. You should back up important data. Data security and availability in the official server, self-hosted services, WebDAV, AI, or other third-party services are governed by the corresponding service rules, provider, or yourself.',
+              ? '你的笔记和附件归你所有。应用不会声明对你的内容拥有权利。你应自行备份重要数据；自部署服务、WebDAV、AI 或其他第三方服务中的数据安全和可用性，分别由对应服务规则、服务提供方或你本人负责。'
+              : 'Your notes and attachments belong to you. The app does not claim ownership of your content. You should back up important data. Data security and availability in self-hosted services, WebDAV, AI, or other third-party services are governed by the corresponding service rules, provider, or yourself.',
         ),
         _LegalSection(
           title: isZh ? '账号与数据删除' : 'Account and Data Deletion',
