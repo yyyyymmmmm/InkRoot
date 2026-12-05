@@ -32,7 +32,6 @@ class AppLocalizationsSimple {
   String get privacy => _t('privacy', fallback: '隐私');
   String get help => _t('help', fallback: '帮助');
   String get about => _t('about', fallback: '关于');
-  String get forgotPassword => _t('forgotPassword', fallback: '忘记密码');
   String get serverUrl => _t('serverUrl', fallback: '服务器地址');
   String get login => _t('login', fallback: '登录');
   String get username => _t('username', fallback: '用户名');
@@ -54,7 +53,6 @@ class AppLocalizationsSimple {
   String get noteVisibility => _t('noteVisibility', fallback: '笔记状态');
   String get private => _t('private', fallback: '私有');
   String get public => _t('public', fallback: '公开');
-  String get register => _t('register', fallback: '注册');
   String get confirmPassword => _t('confirmPassword', fallback: '确认密码');
   String get email => _t('email', fallback: '邮箱');
   String get save => _t('save', fallback: '保存');
@@ -493,8 +491,7 @@ class AppLocalizationsSimple {
     return template.replaceAll('{count}', count.toString());
   }
 
-  // ===== 登录注册 =====
-  String get registerNow => _t('registerNow', fallback: '立即注册');
+  // ===== 登录 =====
   String get localMode => _t('localMode', fallback: '本地运行');
 
   // ===== 通用对话框 =====
@@ -537,8 +534,6 @@ class AppLocalizationsSimple {
       _t('aiAssistantDesc', fallback: '智能总结、扩展、改进笔记内容');
   String get remindersFeature => _t('remindersFeature', fallback: '定时提醒');
   String get remindersDesc => _t('remindersDesc', fallback: '重要事项不错过，高效管理时间');
-  String get agreeToTermsAndPrivacy =>
-      _t('agreeToTermsAndPrivacy', fallback: '注册即表示同意用户协议和隐私政策');
 
   // ===== 服务器连接 =====
   String get connectionNormal =>
@@ -1009,14 +1004,6 @@ class AppLocalizationsSimple {
     return template.replaceAll('{appName}', appName);
   }
 
-  // ===== 忘记密码页面 =====
-  String get functionDescription => _t('functionDescription', fallback: '功能说明');
-  String get forgotPasswordHelp => _t(
-        'forgotPasswordHelp',
-        fallback:
-            'Memos服务器暂不支持在线密码重置功能。\n\n如果忘记密码，请：\n\n1. 联系服务器管理员重置密码\n2. 或通过服务器后台管理界面重置\n3. 如果是自建服务器，可通过数据库直接修改',
-      );
-  String get backToLogin => _t('backToLogin', fallback: '返回登录');
   String get learnMore => _t('learnMore', fallback: '了解详情');
 
   // ===== 服务器信息页面 =====
@@ -1040,7 +1027,6 @@ class AppLocalizationsSimple {
   String get welcomeBack => _t('welcomeBack', fallback: '欢迎回来');
   String get continueCreativeJourney =>
       _t('continueCreativeJourney', fallback: '继续您的创作之旅');
-  String get createAccount => _t('createAccount', fallback: '创建账户');
   String get startYourCreativeJourney =>
       _t('startYourCreativeJourney', fallback: '开启您的创作之旅');
   String get onlySupportsMemosVersion =>
@@ -1055,9 +1041,6 @@ class AppLocalizationsSimple {
   String get passwordMinLength =>
       _t('passwordMinLength', fallback: '密码至少需要6个字符');
   String get server => _t('server', fallback: '服务器');
-  String get customServer => _t('customServer', fallback: '自定义服务器');
-  String get officialServer => _t('officialServer', fallback: '官方服务器');
-  String get recommended => _t('recommended', fallback: '推荐使用');
   String get serverAddressMustStartWithHttp => _t(
         'serverAddressMustStartWithHttp',
         fallback: '服务器地址必须以 http:// 或 https:// 开头',
@@ -1067,7 +1050,6 @@ class AppLocalizationsSimple {
   String get custom => _t('custom', fallback: '自定义');
   String get saveAccountLocally =>
       _t('saveAccountLocally', fallback: '保存账号和密码到本地');
-  String get noAccount => _t('noAccount', fallback: '还没有账号？');
   String get versionCompatibility =>
       _t('versionCompatibility', fallback: '版本兼容性说明');
   String get contactSupport =>
@@ -1118,16 +1100,7 @@ class AppLocalizationsSimple {
       _t('autoLoginAfterRegistration', fallback: '注册后自动登录');
   String get betterExperience =>
       _t('betterExperience', fallback: '为您提供更便捷的使用体验');
-  String get agreeToTerms => _t('agreeToTerms', fallback: '我已阅读并同意 ');
   String get privacyPolicy => _t('privacyPolicy', fallback: '隐私政策');
-  String get startCreating => _t('startCreating', fallback: '开始创作');
-  String get alreadyHaveAccount =>
-      _t('alreadyHaveAccount', fallback: '已有账号？立即登录');
-  String get howToRegister => _t('howToRegister', fallback: '如何注册账号？');
-  String get howToRegisterAnswer => _t(
-        'howToRegisterAnswer',
-        fallback: '填写用户名和密码（至少8位），勾选同意协议后点击"开始创作"即可注册。注册成功后将自动登录。',
-      );
   String get whatFeaturesSupported =>
       _t('whatFeaturesSupported', fallback: '笔记支持哪些功能？');
   String get whatFeaturesAnswer => _t(
@@ -1138,12 +1111,6 @@ class AppLocalizationsSimple {
   String get isDataSafeAnswer => _t(
         'isDataSafeAnswer',
         fallback: '我们使用加密传输保护您的数据安全。本地数据也经过安全存储。建议定期备份重要笔记。',
-      );
-  String get whatIfForgotPassword =>
-      _t('whatIfForgotPassword', fallback: '忘记密码怎么办？');
-  String get whatIfForgotPasswordAnswer => _t(
-        'whatIfForgotPasswordAnswer',
-        fallback: '如使用官方服务器，请联系管理员重置密码。如使用自定义服务器，请联系您的服务器管理员。',
       );
   String get anyOtherQuestions => _t('anyOtherQuestions', fallback: '还有其他问题？');
   String get viewHelpCenter => _t('viewHelpCenter', fallback: '查看帮助中心');

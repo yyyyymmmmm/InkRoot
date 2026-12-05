@@ -1,6 +1,6 @@
 # InkRoot
 
-InkRoot 是一款面向个人知识记录的跨平台笔记应用。它可以本地优先使用，也可以连接官方服务器或自托管 Memos 服务进行同步。应用提供 Memos 兼容 Markdown、图片、标签、提醒、搜索、WebDAV 备份、导入导出、系统分享、小组件和可选 AI 辅助等能力。
+InkRoot 是一款面向个人知识记录的跨平台笔记应用。它可以本地优先使用，也可以连接你自己的自托管 Memos 服务器进行同步（账号在服务器上创建，App 内不提供注册）。应用提供 Memos 兼容 Markdown、图片、标签、提醒、搜索、WebDAV 备份、导入导出、系统分享、小组件和可选 AI 辅助等能力。
 
 [下载最新版本](https://github.com/yyyyymmmmm/InkRoot/releases/latest) · [问题反馈](https://github.com/yyyyymmmmm/InkRoot/issues) · [English](README.en.md)
 
@@ -36,7 +36,7 @@ InkRoot 是一款面向个人知识记录的跨平台笔记应用。它可以本
 
 ## 功能
 
-- 本地笔记、官方服务器和自部署 Memos 同步。
+- 本地笔记与自部署 Memos 同步。
 - Markdown 渲染、待办事项、链接、图片和标签。
 - 多层级标签，例如 `#工作/项目A`。
 - 全文搜索、置顶、提醒和随机回顾。

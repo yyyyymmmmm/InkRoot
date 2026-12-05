@@ -109,7 +109,6 @@ class Translations {
 
     // ===== 登录注册 =====
     'login': {'zh': '登录', 'en': 'Login'},
-    'register': {'zh': '注册', 'en': 'Register'},
     'username': {'zh': '用户名', 'en': 'Username'},
     'password': {'zh': '密码', 'en': 'Password'},
     'email': {'zh': '邮箱', 'en': 'Email'},
@@ -390,10 +389,6 @@ class Translations {
     'remindersDesc': {
       'zh': '重要事项不错过，高效管理时间',
       'en': 'Never miss important tasks',
-    },
-    'agreeToTermsAndPrivacy': {
-      'zh': '注册即表示同意用户协议和隐私政策',
-      'en': 'By registering, you agree to the Terms and Privacy Policy',
     },
     'connectionNormal': {
       'zh': '服务器连接正常，数据同步正常',
@@ -971,15 +966,6 @@ class Translations {
     },
 
     // ===== 忘记密码页面 =====
-    'forgotPassword': {'zh': '找回密码', 'en': 'Forgot Password'},
-    'functionDescription': {'zh': '功能说明', 'en': 'Function Description'},
-    'forgotPasswordHelp': {
-      'zh':
-          'Memos服务器暂不支持在线密码重置功能。\n\n如果忘记密码，请：\n\n1. 联系服务器管理员重置密码\n2. 或通过服务器后台管理界面重置\n3. 如果是自建服务器，可通过数据库直接修改',
-      'en':
-          'Memos server does not currently support online password reset.\n\nIf you forgot your password, please:\n\n1. Contact the server administrator to reset your password\n2. Or reset through the server backend management interface\n3. If it is a self-hosted server, you can modify it directly through the database',
-    },
-    'backToLogin': {'zh': '返回登录', 'en': 'Back to Login'},
     'learnMore': {'zh': '了解详情', 'en': 'Learn More'},
 
     // ===== 导入导出页面补充 =====
@@ -1125,7 +1111,6 @@ class Translations {
       'zh': '继续您的创作之旅',
       'en': 'Continue your creative journey',
     },
-    'createAccount': {'zh': '创建账户', 'en': 'Create Account'},
     'startYourCreativeJourney': {
       'zh': '开启您的创作之旅',
       'en': 'Start your creative journey',
@@ -1149,9 +1134,6 @@ class Translations {
       'en': 'Password must be at least 6 characters',
     },
     'server': {'zh': '服务器', 'en': 'Server'},
-    'customServer': {'zh': '自定义服务器', 'en': 'Custom Server'},
-    'officialServer': {'zh': '官方服务器', 'en': 'Official Server'},
-    'recommended': {'zh': '推荐使用', 'en': 'Recommended'},
     'serverAddressMustStartWithHttp': {
       'zh': '服务器地址必须以 http:// 或 https:// 开头',
       'en': 'Server address must start with http:// or https://',
@@ -1163,8 +1145,6 @@ class Translations {
       'zh': '保存账号和密码到本地',
       'en': 'Save account and password locally',
     },
-    'noAccount': {'zh': '还没有账号？', 'en': "Don't have an account?"},
-    'registerNow': {'zh': '立即注册', 'en': 'Register Now'},
     'versionCompatibility': {
       'zh': '版本兼容性说明',
       'en': 'Version Compatibility Notes',
@@ -1250,20 +1230,8 @@ class Translations {
       'zh': '为您提供更便捷的使用体验',
       'en': 'Provide you with a more convenient experience',
     },
-    'agreeToTerms': {'zh': '我已阅读并同意 ', 'en': 'I have read and agree to '},
     'privacyPolicy': {'zh': '隐私政策', 'en': 'Privacy Policy'},
     'userAgreement': {'zh': '用户协议', 'en': 'User Agreement'},
-    'startCreating': {'zh': '开始创作', 'en': 'Start Creating'},
-    'alreadyHaveAccount': {
-      'zh': '已有账号？立即登录',
-      'en': 'Already have an account? Login now',
-    },
-    'howToRegister': {'zh': '如何注册账号？', 'en': 'How to register?'},
-    'howToRegisterAnswer': {
-      'zh': '填写用户名和密码（至少8位），勾选同意协议后点击"开始创作"即可注册。注册成功后将自动登录。',
-      'en':
-          'Fill in username and password (at least 8 characters), check the agreement box and click "Start Creating" to register. You will be automatically logged in after successful registration.',
-    },
     'whatFeaturesSupported': {
       'zh': '笔记支持哪些功能？',
       'en': 'What features are supported?',
@@ -1278,15 +1246,6 @@ class Translations {
       'zh': '我们使用加密传输保护您的数据安全。本地数据也经过安全存储。建议定期备份重要笔记。',
       'en':
           'We use encrypted transmission to protect your data security. Local data is also stored securely. Regular backups of important notes are recommended.',
-    },
-    'whatIfForgotPassword': {
-      'zh': '忘记密码怎么办？',
-      'en': 'What if I forget my password?',
-    },
-    'whatIfForgotPasswordAnswer': {
-      'zh': '如使用官方服务器，请联系管理员重置密码。如使用自定义服务器，请联系您的服务器管理员。',
-      'en':
-          'If using the official server, please contact the administrator to reset your password. If using a custom server, please contact your server administrator.',
     },
     'anyOtherQuestions': {'zh': '还有其他问题？', 'en': 'Any other questions?'},
     'viewHelpCenter': {'zh': '查看帮助中心', 'en': 'View Help Center'},

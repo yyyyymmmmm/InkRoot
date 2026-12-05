@@ -13,7 +13,6 @@ import 'package:inkroot/screens/ai_settings_screen.dart';
 import 'package:inkroot/screens/data_cleanup_screen.dart';
 import 'package:inkroot/screens/feedback_screen.dart';
 import 'package:inkroot/screens/flomo_import_screen.dart';
-import 'package:inkroot/screens/forgot_password_screen.dart';
 import 'package:inkroot/screens/help_screen.dart';
 import 'package:inkroot/screens/home_screen.dart';
 import 'package:inkroot/screens/import_export_main_screen.dart';
@@ -30,7 +29,6 @@ import 'package:inkroot/screens/performance_dashboard_screen.dart';
 import 'package:inkroot/screens/preferences_screen.dart';
 import 'package:inkroot/screens/privacy_policy_screen.dart';
 import 'package:inkroot/screens/random_review_screen.dart';
-import 'package:inkroot/screens/register_screen.dart';
 import 'package:inkroot/screens/server_info_screen.dart';
 import 'package:inkroot/screens/settings_screen.dart';
 import 'package:inkroot/screens/sidebar_customization_screen.dart';
@@ -482,25 +480,7 @@ class AppRouter {
             ),
           ),
 
-          GoRoute(
-            path: 'register',
-            name: 'register',
-            pageBuilder: (context, state) => buildSlideTransition(
-              context: context,
-              state: state,
-              child: const RegisterScreen(),
-            ),
-          ),
 
-          GoRoute(
-            path: 'forgot-password',
-            name: 'forgotPassword',
-            pageBuilder: (context, state) => buildSlideTransition(
-              context: context,
-              state: state,
-              child: const ForgotPasswordScreen(),
-            ),
-          ),
 
           GoRoute(
             path: 'notifications',
