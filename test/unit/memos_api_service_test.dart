@@ -106,14 +106,21 @@ void main() {
       expect(version, 26);
     });
 
-    test('API-04 workspace/profile 返回非 200 时默认 v0.21', () async {
+    test('API-04 探测全失败时默认现代档且不落盘猜测', () async {
       await MemosApiServiceFixed.invalidateVersionCache(baseUrl);
       final mock = MockClient((req) async => http.Response('Not Found', 404));
       final version = await http.runWithClient(
         () => MemosApiServiceFixed.getServerVersion(baseUrl),
         () => mock,
       );
-      expect(version, 21);
+      // 旧行为默认 0.21 会把现代服务器打回单数 memo 等旧分支；
+      // 现默认现代档（仅内存），且不持久化猜测版本。
+      expect(version, 26);
+      final detected = await http.runWithClient(
+        () => MemosApiServiceFixed.detectServerVersion(baseUrl),
+        () => mock,
+      );
+      expect(detected, isNull);
     });
 
     test('API-05 版本二次调用使用内存缓存，不发起网络请求', () async {
@@ -221,8 +228,8 @@ void main() {
       String? calledPath;
       final mock = MockClient((req) async {
         calledPath = req.url.path;
-        if (req.url.path.endsWith('/api/v1/workspace/profile')) {
-          return http.Response('Not Found', 404);
+        if (req.url.path.endsWith('/profile')) {
+          return http.Response(jsonEncode({'version': 'v0.21.0'}), 200);
         }
         if (req.url.path.endsWith('/api/v1/memo')) {
           // v0.21 returns a bare JSON array (not wrapped in an object)
