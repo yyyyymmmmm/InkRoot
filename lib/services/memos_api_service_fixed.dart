@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/models/user_model.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/utils/server_url.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -187,13 +187,22 @@ class MemosApiServiceFixed {
     this.requestTimeout = defaultRequestTimeout,
     this.probeTimeout = defaultProbeTimeout,
     this.retryBaseDelay = const Duration(milliseconds: 300),
-  }) : baseUrl = _normalizeOrRaw(baseUrl);
+    ApiClient? apiClient,
+  })  : baseUrl = _normalizeOrRaw(baseUrl),
+        _api = apiClient ??
+            ApiClient(
+              retryPolicy: ApiRetryPolicy(
+                // ignore: avoid_redundant_argument_values
+                maxAttempts: maxGetAttempts,
+                baseDelay: retryBaseDelay,
+              ),
+            );
 
-  /// 普通请求超时（连接+读取合计，http 包不区分阶段）。
-  static const Duration defaultRequestTimeout = Duration(seconds: 30);
+  /// 普通请求超时（统一底座 standard 档）。
+  static const Duration defaultRequestTimeout = ApiTimeouts.standard;
 
-  /// 版本探测超时：探活要快失败，不能拖住登录/设置页。
-  static const Duration defaultProbeTimeout = Duration(seconds: 8);
+  /// 版本探测超时（统一底座 probe 档）：探活要快失败。
+  static const Duration defaultProbeTimeout = ApiTimeouts.probe;
 
   /// 幂等 GET 最大尝试次数（含首次），退避为 retryBaseDelay 的 2 的幂。
   static const int maxGetAttempts = 3;
@@ -203,6 +212,7 @@ class MemosApiServiceFixed {
   final Duration requestTimeout;
   final Duration probeTimeout;
   final Duration retryBaseDelay;
+  final ApiClient _api;
 
   // ── 版本缓存 ─────────────────────────────────────────────────────────────
   // 只缓存 profile 端点返回的真版本；协议回退成功/探活失败都不得
@@ -252,6 +262,7 @@ class MemosApiServiceFixed {
     String baseUrl, {
     String? token,
     Duration? timeout,
+    http.Client? client,
   }) async {
     final normalized = _normalizeOrRaw(baseUrl);
     final effectiveTimeout = timeout ?? defaultProbeTimeout;
@@ -260,7 +271,26 @@ class MemosApiServiceFixed {
       headers['Authorization'] = 'Bearer $token';
     }
     _lastProbeAt[normalized] = DateTime.now();
+    // 探测逐端点快失败，不重试（重试会拖住登录/设置页）。
+    final api = ApiClient(client: client, retryPolicy: ApiRetryPolicy.none);
+    try {
+      return await _probeServerWith(
+        api,
+        normalized,
+        headers,
+        effectiveTimeout,
+      );
+    } finally {
+      api.close();
+    }
+  }
 
+  static Future<MemosProbeResult> _probeServerWith(
+    ApiClient api,
+    String normalized,
+    Map<String, String> headers,
+    Duration effectiveTimeout,
+  ) async {
     for (final path in const [
       '/api/instance/profile',
       '/api/v1/instance/profile',
@@ -268,9 +298,11 @@ class MemosApiServiceFixed {
       '/api/v1/status',
     ]) {
       try {
-        final resp = await http
-            .get(Uri.parse('$normalized$path'), headers: headers)
-            .timeout(effectiveTimeout);
+        final resp = await api.get(
+          Uri.parse('$normalized$path'),
+          headers: headers,
+          timeout: effectiveTimeout,
+        );
         if (resp.statusCode != 200) {
           continue;
         }
@@ -287,7 +319,8 @@ class MemosApiServiceFixed {
     }
 
     // auth 端点形状提示：只证明档位，不证明确切版本，不持久化。
-    final hint = await _probeTierHint(normalized, headers, effectiveTimeout);
+    final hint =
+        await _probeTierHint(api, normalized, headers, effectiveTimeout);
     if (hint != null) {
       _tierHintCache[normalized] = hint;
     }
@@ -311,14 +344,17 @@ class MemosApiServiceFixed {
   }
 
   static Future<MemosProtocolTier?> _probeTierHint(
+    ApiClient api,
     String normalized,
     Map<String, String> headers,
     Duration timeout,
   ) async {
     try {
-      final resp = await http
-          .get(Uri.parse('$normalized/api/v1/auth/me'), headers: headers)
-          .timeout(timeout);
+      final resp = await api.get(
+        Uri.parse('$normalized/api/v1/auth/me'),
+        headers: headers,
+        timeout: timeout,
+      );
       if ((resp.statusCode == 401 || resp.statusCode == 403) &&
           _looksLikeMemosAuthError(resp.body)) {
         return MemosProtocolTier.modern26To31;
@@ -329,9 +365,11 @@ class MemosApiServiceFixed {
     } on Object catch (_) {}
 
     try {
-      final resp = await http
-          .post(Uri.parse('$normalized/api/v1/auth/status'), headers: headers)
-          .timeout(timeout);
+      final resp = await api.post(
+        Uri.parse('$normalized/api/v1/auth/status'),
+        headers: headers,
+        timeout: timeout,
+      );
       if ((resp.statusCode == 401 || resp.statusCode == 403) &&
           _looksLikeMemosAuthError(resp.body)) {
         return MemosProtocolTier.cookie22To25;
@@ -384,6 +422,101 @@ class MemosApiServiceFixed {
       return false;
     }
   }
+
+  /// 设置页探活：服务器是否以当前用户身份可达。
+  ///
+  /// 带 token 时先试鉴权端点（双前缀），profile 401 也不误报；
+  /// 无 token 时试 instance profile。路径字面量只许出现在 API 层，
+  /// 设置页不得再手写双前缀表（漏口收口）。
+  static Future<bool> probeConnection({
+    required String baseUrl,
+    String? token,
+    http.Client? client,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final normalized = baseUrl.replaceAll(RegExp(r'/+$'), '');
+    final hasToken = token != null && token.isNotEmpty;
+    final paths = hasToken
+        ? const ['/api/v1/auth/me', '/api/auth/me']
+        : const [
+            '/api/v1/instance/profile',
+            '/api/instance/profile',
+            '/api/v1/workspace/profile',
+          ];
+    final headers = {
+      'Accept': 'application/json',
+      if (hasToken) 'Authorization': 'Bearer $token',
+    };
+    final api = ApiClient(client: client, retryPolicy: ApiRetryPolicy.none);
+    try {
+      for (final path in paths) {
+        try {
+          final response = await api.get(
+            Uri.parse('$normalized$path'),
+            headers: headers,
+            timeout: timeout,
+          );
+          if (response.statusCode == 200) {
+            return true;
+          }
+        } on Object {
+          // Try the next prefix/endpoint shape.
+        }
+      }
+      return false;
+    } finally {
+      api.close();
+    }
+  }
+
+  /// 匿名访客能否经 API 读到这条 memo（分享链验证）。
+  ///
+  /// 0.30+ 私有模式下普通 PUBLIC 页需登录，只有 share-token 链接
+  /// 可绕过；share-token 网页 URL 形态未确证，不编造——只验证匿名
+  /// 可达性并诚实警示。true/false 为服务器明确答复，null 为检查
+  /// 本身未完成。路径字面量只许出现在 API 层（漏口收口）。
+  static Future<bool?> verifyAnonymousMemoAccess({
+    required String serverUrl,
+    required String noteId,
+    http.Client? client,
+  }) async {
+    final base = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final api = ApiClient(client: client, retryPolicy: ApiRetryPolicy.none);
+    try {
+      for (final prefix in const ['/api/v1', '/api']) {
+        try {
+          final response = await api.get(
+            Uri.parse('$base$prefix/memos/${Uri.encodeComponent(noteId)}'),
+            headers: const {'Accept': 'application/json'},
+            timeout: ApiTimeouts.probe,
+          );
+          if (response.statusCode == 200) {
+            return true;
+          }
+          if (response.statusCode == 401 || response.statusCode == 403) {
+            return false;
+          }
+        } on Object {
+          // Try the other prefix; network failure stays "unknown".
+        }
+      }
+      return null;
+    } finally {
+      api.close();
+    }
+  }
+
+  /// 笔记里引用的图片路径是否为 Memos 资源路径（各版本形态）。
+  /// 路径字面量只许出现在 API 层，同步引擎不得手写（漏口收口）。
+  static bool isMemosResourcePath(String path) =>
+      path.startsWith('/o/r/') ||
+      path.startsWith('/file/') ||
+      path.startsWith('attachments/') ||
+      path.startsWith('/resource/') ||
+      path.startsWith('/api/v1/attachments/') ||
+      path.startsWith('/api/v1/resource/') ||
+      path.startsWith('/api/attachments/') ||
+      path.startsWith('/api/resource/');
 
   /// 返回服务器真版本；探测不到返回 null（不猜测、不落盘）。
   /// 内存/持久化缓存命中时直接返回，并按间隔后台刷新以跟上服务器升级。
@@ -495,70 +628,33 @@ class MemosApiServiceFixed {
   }) async {
     final tier = await _tier;
     var prefix = tier == MemosProtocolTier.current26Plus ? '/api' : '/api/v1';
-    final idempotent = method == 'GET';
-    var attempt = 0;
 
     while (true) {
-      attempt++;
       final path = pathTemplate.replaceFirst('{prefix}', prefix);
       var uri = Uri.parse('$baseUrl$path');
       if (query != null && query.isNotEmpty) {
         uri = uri.replace(queryParameters: query);
       }
-      try {
-        final resp = await _send(method, uri, headers ?? _getHeaders(), body)
-            .timeout(requestTimeout);
-        if (resp.statusCode == 410 &&
-            prefix == '/api/v1' &&
-            pathTemplate.startsWith('{prefix}')) {
-          prefix = '/api';
-          await _noteCurrentTierEvidence();
-          continue;
-        }
-        if (idempotent &&
-            attempt < maxGetAttempts &&
-            (resp.statusCode == 502 ||
-                resp.statusCode == 503 ||
-                resp.statusCode == 504)) {
-          await _backoff(attempt);
-          continue;
-        }
-        return resp;
-      } on Object catch (e) {
-        final retryable = e is TimeoutException ||
-            e is SocketException ||
-            e is http.ClientException;
-        if (idempotent && retryable && attempt < maxGetAttempts) {
-          await _backoff(attempt);
-          continue;
-        }
-        rethrow;
+      // 超时/幂等重试/日志脱敏走统一底座；只有 GET 幂等重试，
+      // 与迁移前口径一致。410 前缀切换留在本层（协议语义）。
+      final resp = await _api.send(
+        method,
+        uri,
+        headers: headers ?? _getHeaders(),
+        body: body,
+        timeout: requestTimeout,
+        idempotent: method == 'GET',
+      );
+      if (resp.statusCode == 410 &&
+          prefix == '/api/v1' &&
+          pathTemplate.startsWith('{prefix}')) {
+        prefix = '/api';
+        await _noteCurrentTierEvidence();
+        continue;
       }
+      return resp;
     }
   }
-
-  Future<http.Response> _send(
-    String method,
-    Uri uri,
-    Map<String, String> headers,
-    String? body,
-  ) {
-    switch (method) {
-      case 'GET':
-        return http.get(uri, headers: headers);
-      case 'POST':
-        return http.post(uri, headers: headers, body: body);
-      case 'PATCH':
-        return http.patch(uri, headers: headers, body: body);
-      case 'DELETE':
-        return http.delete(uri, headers: headers);
-      default:
-        throw ArgumentError('unsupported method: $method');
-    }
-  }
-
-  Future<void> _backoff(int attempt) =>
-      Future<void>.delayed(retryBaseDelay * (1 << (attempt - 1)));
 
   /// 410 证据：服务器已是 26.10+。先以版本下限更新缓存保证后续请求
   /// 走新前缀，再后台探测确切版本。

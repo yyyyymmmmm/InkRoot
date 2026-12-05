@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:inkroot/l10n/app_localizations_simple.dart';
 import 'package:inkroot/models/announcement_model.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:inkroot/utils/text_style_helper.dart';
@@ -24,6 +24,7 @@ class UpdateDialog extends StatefulWidget {
 
 class _UpdateDialogState extends State<UpdateDialog>
     with TickerProviderStateMixin {
+  final ApiClient _api = ApiClient();
   bool _isDownloading = false;
   double _downloadProgress = 0;
   late AnimationController _animationController;
@@ -526,7 +527,8 @@ class _UpdateDialogState extends State<UpdateDialog>
     unawaited(_progressAnimationController.forward());
 
     try {
-      final response = await http.get(Uri.parse(url));
+      final response =
+          await _api.get(Uri.parse(url), timeout: ApiTimeouts.upload);
 
       if (response.statusCode == 200) {
         // 模拟下载进度（实际项目中应该使用流式下载）

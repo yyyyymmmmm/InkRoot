@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/services/memos_api_service_fixed.dart';
 import 'package:inkroot/utils/network_utils.dart';
 import 'package:inkroot/utils/server_url.dart';
@@ -107,24 +108,33 @@ class ApiServiceFactory {
         'Content-Type': 'application/json',
       };
 
+      // 底座不重试：本方法的 retryCount 循环是唯一重试层。
+      final api = ApiClient(retryPolicy: ApiRetryPolicy.none);
       final http.Response response;
-      switch (tier) {
-        case MemosProtocolTier.current26Plus:
-        case MemosProtocolTier.modern26To31:
-          response = await http
-              .get(Uri.parse('$normalized$prefix/auth/me'), headers: headers)
-              .timeout(_timeout);
-        case MemosProtocolTier.cookie22To25:
-          response = await http
-              .post(
-                Uri.parse('$normalized/api/v1/auth/status'),
-                headers: headers,
-              )
-              .timeout(_timeout);
-        case MemosProtocolTier.legacy21:
-          response = await http
-              .get(Uri.parse('$normalized/api/v1/user/me'), headers: headers)
-              .timeout(_timeout);
+      try {
+        switch (tier) {
+          case MemosProtocolTier.current26Plus:
+          case MemosProtocolTier.modern26To31:
+            response = await api.get(
+              Uri.parse('$normalized$prefix/auth/me'),
+              headers: headers,
+              timeout: _timeout,
+            );
+          case MemosProtocolTier.cookie22To25:
+            response = await api.post(
+              Uri.parse('$normalized/api/v1/auth/status'),
+              headers: headers,
+              timeout: _timeout,
+            );
+          case MemosProtocolTier.legacy21:
+            response = await api.get(
+              Uri.parse('$normalized/api/v1/user/me'),
+              headers: headers,
+              timeout: _timeout,
+            );
+        }
+      } finally {
+        api.close();
       }
 
       if (response.statusCode == 401) {

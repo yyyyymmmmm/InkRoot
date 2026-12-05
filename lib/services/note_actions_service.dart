@@ -10,6 +10,7 @@ import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/providers/app_provider.dart';
 import 'package:inkroot/screens/note_detail_screen.dart';
 import 'package:inkroot/services/ai_review_service.dart';
+import 'package:inkroot/services/memos_api_service_fixed.dart';
 import 'package:inkroot/themes/app_theme.dart';
 import 'package:inkroot/utils/snackbar_utils.dart';
 import 'package:inkroot/widgets/annotations_sidebar.dart';
@@ -64,46 +65,20 @@ String? shareLinkBlockReason({
 
 /// Whether an anonymous visitor can read this memo through the API.
 ///
-/// Memos 0.30+ private mode (no instance URL configured) requires login
-/// for ordinary PUBLIC pages; only share-token links bypass it. The
-/// share-token *web* URL shape is not documented in the proto or the
-/// official sharing docs (checked 2026-12-05), so we do not fabricate
-/// one — instead we verify anonymous reachability and warn honestly.
-/// Returns true/false when the server answers definitively, null when
-/// the check itself could not complete.
+/// Delegates to the API layer
+/// ([MemosApiServiceFixed.verifyAnonymousMemoAccess]); path literals
+/// live only there. Returns true/false when the server answers
+/// definitively, null when the check itself could not complete.
 Future<bool?> verifyMemoAnonymousAccess({
   required String serverUrl,
   required String noteId,
   http.Client? client,
-}) async {
-  final base = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
-  final effectiveClient = client ?? http.Client();
-  try {
-    for (final prefix in const ['/api/v1', '/api']) {
-      try {
-        final response = await effectiveClient.get(
-          Uri.parse(
-            '$base$prefix/memos/${Uri.encodeComponent(noteId)}',
-          ),
-          headers: const {'Accept': 'application/json'},
-        ).timeout(const Duration(seconds: 8));
-        if (response.statusCode == 200) {
-          return true;
-        }
-        if (response.statusCode == 401 || response.statusCode == 403) {
-          return false;
-        }
-      } on Object {
-        // Try the other prefix; network failure stays "unknown".
-      }
-    }
-    return null;
-  } finally {
-    if (client == null) {
-      effectiveClient.close();
-    }
-  }
-}
+}) =>
+    MemosApiServiceFixed.verifyAnonymousMemoAccess(
+      serverUrl: serverUrl,
+      noteId: noteId,
+      client: client,
+    );
 
 class NoteActionsService {
   static const AiReviewService _aiReviewService = AiReviewService();

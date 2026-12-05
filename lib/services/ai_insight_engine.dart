@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:inkroot/models/note_model.dart';
+import 'package:inkroot/services/http/api_client.dart';
 import 'package:inkroot/services/user_behavior_service.dart';
 import 'package:inkroot/utils/tag_utils.dart' as tag_utils;
 import 'package:inkroot/utils/text_analysis_utils.dart';
@@ -20,6 +20,11 @@ class AIInsightEngine {
   factory AIInsightEngine() => _instance;
   AIInsightEngine._internal();
   static final AIInsightEngine _instance = AIInsightEngine._internal();
+
+  ApiClient _api = ApiClient();
+
+  @visibleForTesting
+  void setApiClientForTesting(ApiClient client) => _api = client;
 
   final UserBehaviorService _behaviorService = UserBehaviorService();
 
@@ -443,30 +448,29 @@ class AIInsightEngine {
     required String model,
   }) async {
     try {
-      final response = await http
-          .post(
-            Uri.parse('$apiUrl/chat/completions'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $apiKey',
+      final response = await _api.post(
+        Uri.parse('$apiUrl/chat/completions'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $apiKey',
+        },
+        body: json.encode({
+          'model': model,
+          'messages': [
+            {
+              'role': 'system',
+              'content': '你是一个专业的学习导师和知识管理专家。',
             },
-            body: json.encode({
-              'model': model,
-              'messages': [
-                {
-                  'role': 'system',
-                  'content': '你是一个专业的学习导师和知识管理专家。',
-                },
-                {
-                  'role': 'user',
-                  'content': prompt,
-                },
-              ],
-              'temperature': 0.7,
-              'max_tokens': 1500,
-            }),
-          )
-          .timeout(const Duration(seconds: 30));
+            {
+              'role': 'user',
+              'content': prompt,
+            },
+          ],
+          'temperature': 0.7,
+          'max_tokens': 1500,
+        }),
+        timeout: const Duration(seconds: 30),
+      );
 
       if (response.statusCode == 200) {
         final data = json.decode(utf8.decode(response.bodyBytes))

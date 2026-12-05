@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/services/database_service.dart';
+import 'package:inkroot/services/memos_api_service_fixed.dart';
 import 'package:inkroot/services/webdav_service.dart';
 import 'package:inkroot/utils/path_safety.dart';
 import 'package:path_provider/path_provider.dart';
@@ -531,12 +532,7 @@ class WebDavSyncEngine {
   }
 
   bool _isMemosResourcePath(String path) =>
-      path.startsWith('/o/r/') ||
-      path.startsWith('/file/') ||
-      path.startsWith('attachments/') ||
-      path.startsWith('/resource/') ||
-      path.startsWith('/api/v1/attachments/') ||
-      path.startsWith('/api/v1/resource/');
+      MemosApiServiceFixed.isMemosResourcePath(path);
 
   String? _memosResourceUrl(String path) {
     final baseUrl = _memosBaseUrl;
@@ -1002,8 +998,7 @@ class WebDavSyncEngine {
       var remoteExisted = false;
       if (localNotes.isEmpty) {
         try {
-          final remoteContent =
-              await _webdavService.downloadFile(notesPath);
+          final remoteContent = await _webdavService.downloadFile(notesPath);
           final remoteNotes = _parseRemoteNotes(remoteContent);
           remoteExisted = true;
           if (remoteNotes.isNotEmpty) {

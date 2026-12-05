@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:inkroot/config/app_config.dart';
+import 'package:inkroot/services/http/api_client.dart';
 
 /// 百度语音识别服务
 /// 文档: https://ai.baidu.com/ai-doc/SPEECH/Vk38lxily
@@ -10,6 +11,11 @@ class BaiduSpeechService {
   factory BaiduSpeechService() => _instance;
   BaiduSpeechService._internal();
   static final BaiduSpeechService _instance = BaiduSpeechService._internal();
+
+  ApiClient _api = ApiClient();
+
+  @visibleForTesting
+  void setApiClientForTesting(ApiClient client) => _api = client;
 
   // 🔑 百度语音识别 API 配置（从 AppConfig 读取）
   static String get _apiKey => AppConfig.baiduSpeechApiKey;
@@ -33,13 +39,14 @@ class BaiduSpeechService {
       }
 
       // 请求新的 token
-      final response = await http.post(
+      final response = await _api.post(
         Uri.parse(_tokenUrl),
         body: {
           'grant_type': 'client_credentials',
           'client_id': _apiKey,
           'client_secret': _secretKey,
         },
+        timeout: ApiTimeouts.standard,
       );
 
       if (response.statusCode == 200) {
@@ -104,12 +111,13 @@ class BaiduSpeechService {
       };
 
       // 4. 发送识别请求
-      final response = await http.post(
+      final response = await _api.post(
         Uri.parse(_asrUrl),
         headers: {
           'Content-Type': 'application/json',
         },
         body: json.encode(requestBody),
+        timeout: ApiTimeouts.long,
       );
 
       if (response.statusCode == 200) {

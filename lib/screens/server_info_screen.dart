@@ -13,52 +13,23 @@ import 'package:provider/provider.dart';
 
 /// Probes whether the Memos server is reachable *as the current user*.
 ///
-/// Uses the authenticated `auth/me` endpoint with the live session token
-/// (both `/api/v1/...` and 26.10+ `/api/...` prefixes), falling back to
-/// instance profile endpoints when there is no token. The old probe hit
-/// removed `workspace/profile`/`status` routes with `lastToken`, which
-/// is null when "remember login" is off — so the settings page reported
-/// 连接异常 while sync worked (Issue #19).
+/// Delegates to the API layer ([MemosApiServiceFixed.probeConnection]):
+/// authenticated `auth/me` with the live session token, falling back to
+/// instance profile when there is no token. Path literals live only in
+/// the API layer — the settings page must not hand-roll prefix tables
+/// (that is how Issue #19's 连接异常 happened).
 Future<bool> probeMemosConnection({
   required String baseUrl,
   String? token,
   http.Client? client,
   Duration timeout = const Duration(seconds: 15),
-}) async {
-  final normalized = baseUrl.replaceAll(RegExp(r'/+$'), '');
-  final hasToken = token != null && token.isNotEmpty;
-  final paths = hasToken
-      ? const ['/api/v1/auth/me', '/api/auth/me']
-      : const [
-          '/api/v1/instance/profile',
-          '/api/instance/profile',
-          '/api/v1/workspace/profile',
-        ];
-  final headers = {
-    'Accept': 'application/json',
-    if (hasToken) 'Authorization': 'Bearer $token',
-  };
-  final effectiveClient = client ?? http.Client();
-  try {
-    for (final path in paths) {
-      try {
-        final response = await effectiveClient
-            .get(Uri.parse('$normalized$path'), headers: headers)
-            .timeout(timeout);
-        if (response.statusCode == 200) {
-          return true;
-        }
-      } on Object {
-        // Try the next prefix/endpoint shape.
-      }
-    }
-    return false;
-  } finally {
-    if (client == null) {
-      effectiveClient.close();
-    }
-  }
-}
+}) =>
+    MemosApiServiceFixed.probeConnection(
+      baseUrl: baseUrl,
+      token: token,
+      client: client,
+      timeout: timeout,
+    );
 
 class ServerInfoScreen extends StatefulWidget {
   const ServerInfoScreen({super.key});
