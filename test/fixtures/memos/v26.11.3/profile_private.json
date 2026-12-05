@@ -1,0 +1,8 @@
+{
+  "version": "26.11.3",
+  "commit": "09a874553a767d0b627c430b896809cf4cf8c3e6",
+  "demo": false,
+  "instanceUrl": "",
+  "accessMode": "INSTANCE_ACCESS_MODE_PRIVATE",
+  "needsSetup": true
+}

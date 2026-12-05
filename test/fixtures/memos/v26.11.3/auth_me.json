@@ -1,0 +1,15 @@
+{
+  "user": {
+    "name": "users/contractuser",
+    "username": "contractuser",
+    "displayName": "Contract User",
+    "email": "contract@example.com",
+    "avatarUrl": "",
+    "description": "",
+    "password": "",
+    "role": "ADMIN",
+    "state": "NORMAL",
+    "createTime": "2026-12-05T11:27:00Z",
+    "updateTime": "2026-12-05T11:27:00Z"
+  }
+}

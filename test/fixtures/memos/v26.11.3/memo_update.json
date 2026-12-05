@@ -1,0 +1,26 @@
+{
+  "name": "memos/KLmjmUSw3EB8A7SYTMwWdM",
+  "creator": "users/contractuser",
+  "content": "contract memo one edited #contract",
+  "visibility": "PRIVATE",
+  "state": "NORMAL",
+  "pinned": false,
+  "attachments": [],
+  "relations": [],
+  "reactions": [],
+  "tags": [
+    "contract"
+  ],
+  "property": {
+    "title": "",
+    "hasLink": false,
+    "hasCode": false,
+    "hasTaskList": false,
+    "hasIncompleteTasks": false,
+    "hasInlineImage": false
+  },
+  "snippet": "contract memo one edited #contract",
+  "createTime": "2026-12-05T11:27:01Z",
+  "updateTime": "2026-12-05T11:27:01Z",
+  "commentCount": 0
+}
