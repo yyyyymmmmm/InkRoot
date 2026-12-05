@@ -96,8 +96,8 @@ class _HomeScreenState extends State<HomeScreen>
 
     // 在页面加载完成后异步检查更新和通知
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // 🚀 最优延迟策略：与后台云验证协调（启动后8-10秒）
-      // 此时后台已开始云验证，直接使用缓存数据
+      // 🚀 最优延迟策略：与后台远程配置协调（启动后8-10秒）
+      // 此时后台已开始拉远程配置，直接使用缓存数据
       Future.delayed(const Duration(seconds: 10), () {
         if (mounted) {
           _checkForUpdates();

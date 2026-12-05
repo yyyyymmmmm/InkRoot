@@ -10,7 +10,6 @@ import 'package:inkroot/services/ai_enhanced_service.dart';
 import 'package:inkroot/services/ai_insight_engine.dart';
 import 'package:inkroot/services/ai_related_notes_service.dart';
 import 'package:inkroot/services/baidu_speech_service.dart';
-import 'package:inkroot/services/cloud_verification_service.dart';
 import 'package:inkroot/services/deepseek_api_service.dart';
 import 'package:inkroot/services/feature_flag_service.dart';
 import 'package:inkroot/services/http/api_client.dart';
@@ -172,19 +171,6 @@ void main() {
     expect(await service.testConnection(), isTrue);
     expect(seenAuth, 'Bearer notion-secret');
     expect(seenVersion, '2022-06-28');
-  });
-
-  test('CloudVerification 未注入密钥时降级 null、版本比较不变', () async {
-    final service = CloudVerificationService(
-      apiClient: _mockApi(
-        MockClient((_) async => http.Response('{}', 200)),
-      ),
-    );
-    // 测试环境无构建注入 appKey，enableCloudVerification 为假。
-    expect(await service.fetchAppConfig(), isNull);
-    expect(await service.fetchAppNotice(), isNull);
-    expect(service.isVersionNewer('1.1.13', '1.2.0'), isTrue);
-    expect(service.isVersionNewer('1.2.0', '1.1.13'), isFalse);
   });
 
   test('BaiduSpeech token 经底座获取、testConnection 语义不变', () async {

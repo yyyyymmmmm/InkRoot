@@ -1,6 +1,6 @@
 part of 'app_provider.dart';
 
-/// Preferences/theme, announcements/cloud/update, widget snapshot and screenshot-demo domain of AppProvider.
+/// Preferences/theme, announcements/remote-config/update, widget snapshot and screenshot-demo domain of AppProvider.
 ///
 /// Split out of the AppProvider god class as an extension part file:
 /// same library, so private state access and notifyListeners timing
@@ -270,33 +270,41 @@ extension AppProviderMisc on AppProvider {
 
   // 同步本地数据到云端
 
+  // ===== 远程配置（更新检查 + 公告）=====
+  // 静态 JSON 双源拉取（jsDelivr 主、GitHub raw 备），失败静默，
+  // 不阻断启动/登录/使用。配置本体：仓内 config/remote-config.json。
+
   Future<void> checkForUpdatesOnStartup() async {
     try {
-      // 使用云验证数据检查更新
-      final hasUpdate = await hasCloudUpdate();
-
-      if (hasUpdate && _cloudAppConfig != null) {
-        final currentVersion = Config.AppConfig.appVersion;
-
-        // 将云验证数据转换为 VersionInfo 格式
-        _pendingVersionInfo = VersionInfo(
-          versionName: _cloudAppConfig!.version,
-          versionCode: _parseVersionCode(_cloudAppConfig!.version),
-          minRequiredVersion: _cloudAppConfig!.version,
-          downloadUrls: _cloudAppConfig!.appUpdateUrl.isNotEmpty
-              ? {'download': _cloudAppConfig!.appUpdateUrl}
-              : {},
-          releaseNotes: _cloudAppConfig!.formattedVersionInfo,
-          forceUpdate: _cloudAppConfig!.isForceUpdate,
-        );
-        _pendingCurrentVersion = currentVersion;
+      await _loadRemoteConfig();
+      final config = _remoteConfig;
+      if (config == null) {
+        return;
       }
+      final currentVersion = Config.AppConfig.appVersion;
+      if (!config.hasUpdate(currentVersion) &&
+          !config.isForceUpdate(currentVersion)) {
+        return;
+      }
+      _pendingVersionInfo = VersionInfo(
+        versionName: config.latestVersion,
+        versionCode: _parseVersionCode(config.latestVersion),
+        minRequiredVersion: config.minSupportedVersion.isNotEmpty
+            ? config.minSupportedVersion
+            : config.latestVersion,
+        // 下载地址仍过白名单：配置被篡改也不能把用户导向任意地址。
+        downloadUrls: isTrustedUpdateUrl(config.downloadUrl)
+            ? {'download': config.downloadUrl}
+            : {},
+        releaseNotes: config.releaseNotes,
+        forceUpdate: config.isForceUpdate(currentVersion),
+      );
+      _pendingCurrentVersion = currentVersion;
     } on Object catch (e) {
       debugPrint('启动时检查更新异常: $e');
     }
   }
 
-  // 解析版本号为版本代码
   int _parseVersionCode(String version) {
     final parts = version.split('.');
     var code = 0;
@@ -307,17 +315,14 @@ extension AppProviderMisc on AppProvider {
     return code;
   }
 
-  // 显示更新对话框
   void showUpdateDialogIfNeeded(BuildContext context) {
     if (_pendingVersionInfo != null && _pendingCurrentVersion != null) {
       final versionInfo = _pendingVersionInfo!;
       final currentVersion = _pendingCurrentVersion!;
 
-      // 清除暂存的版本信息
       _pendingVersionInfo = null;
       _pendingCurrentVersion = null;
 
-      // 使用微任务确保对话框在下一帧显示
       Future.microtask(() {
         if (context.mounted) {
           showDialog(
@@ -333,41 +338,37 @@ extension AppProviderMisc on AppProvider {
     }
   }
 
-  // 通知相关方法
   Future<void> refreshAnnouncements() async {
-    await refreshCloudData();
+    await refreshRemoteConfig();
 
-    // 🚀 大厂标准：从云验证公告数据创建 Announcement 对象（不拆分，保持完整）
     _announcements.clear();
-    if (_cloudNotice?.appGg.isNotEmpty ?? false) {
-      // ✅ 保持应用公告为一条完整通知，不拆分
-      final announcement = Announcement(
-        id: 'cloud_notice_${DateTime.now().millisecondsSinceEpoch}',
-        title: '应用公告',
-        content: _cloudNotice!.appGg, // 完整内容，不拆分
-        type: 'info', // 使用 info 类型，以便在登录页面显示（update 类型专用于版本更新）
-        publishDate: DateTime.now(),
+    final announcement = _remoteConfig?.announcement;
+    if (announcement != null && !announcement.isEmpty) {
+      _announcements.add(
+        Announcement(
+          id: announcement.readId,
+          title: announcement.title.isNotEmpty ? announcement.title : '应用公告',
+          content: announcement.body,
+          type: 'info',
+          publishDate: DateTime.now(),
+          actionUrls:
+              announcement.url != null ? {'link': announcement.url!} : null,
+        ),
       );
-      _announcements.add(announcement);
     }
     notifyListeners();
   }
 
   Future<void> markAnnouncementAsRead(String id) async {
     try {
-      // 🔄 新实现：真正的已读状态管理
       final prefs = await SharedPreferences.getInstance();
       final readNotifications = prefs.getStringList('read_notifications') ?? [];
 
       if (!readNotifications.contains(id)) {
         readNotifications.add(id);
         await prefs.setStringList('read_notifications', readNotifications);
-        if (kDebugMode) {
-          debugPrint('AppProvider: 通知 $id 已标记为已读');
-        }
       }
 
-      // 重新计算未读数量
       await _updateUnreadCount();
       notifyListeners();
     } on Object catch (e) {
@@ -382,15 +383,11 @@ extension AppProviderMisc on AppProvider {
       final prefs = await SharedPreferences.getInstance();
       final readNotifications = prefs.getStringList('read_notifications') ?? [];
 
-      // 🔄 新实现：标记当前所有通知为已读
-      final currentAnnouncementId = _cloudNotice?.appGg ?? '';
+      final currentAnnouncementId = _currentAnnouncementId;
       if (currentAnnouncementId.isNotEmpty &&
           !readNotifications.contains(currentAnnouncementId)) {
         readNotifications.add(currentAnnouncementId);
         await prefs.setStringList('read_notifications', readNotifications);
-        if (kDebugMode) {
-          debugPrint('AppProvider: 所有通知已标记为已读');
-        }
       }
 
       await _updateUnreadCount();
@@ -415,22 +412,26 @@ extension AppProviderMisc on AppProvider {
     }
   }
 
-  // 🆕 新增：统一的未读数量更新方法（包括系统公告和提醒通知）
+  String get _currentAnnouncementId {
+    final announcement = _remoteConfig?.announcement;
+    if (announcement == null || announcement.isEmpty) {
+      return '';
+    }
+    return announcement.readId;
+  }
+
   Future<void> _updateUnreadCount() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final readNotifications = prefs.getStringList('read_notifications') ?? [];
 
-      final currentAnnouncementId = _cloudNotice?.appGg ?? '';
-
-      // 🔥 计算系统公告未读数量
+      final currentAnnouncementId = _currentAnnouncementId;
       var systemUnreadCount = 0;
       if (currentAnnouncementId.isNotEmpty &&
           !readNotifications.contains(currentAnnouncementId)) {
         systemUnreadCount = 1;
       }
 
-      // 🔥 计算提醒通知未读数量
       var reminderUnreadCount = 0;
       try {
         reminderUnreadCount =
@@ -441,7 +442,6 @@ extension AppProviderMisc on AppProvider {
         }
       }
 
-      // 🔥 合并两种通知的未读数量
       _unreadAnnouncementsCount = systemUnreadCount + reminderUnreadCount;
     } on Object catch (e) {
       if (kDebugMode) {
@@ -451,138 +451,23 @@ extension AppProviderMisc on AppProvider {
     }
   }
 
-  // 🗑️ 已移除旧的通知ID管理方法，使用新的列表式状态管理
-
-  // ===== 云验证相关方法 =====
-
-  /// 加载云验证数据（配置和公告）
-  Future<void> _loadCloudVerificationData() async {
-    try {
-      if (!Config.AppConfig.enableCloudVerification) {
-        _cloudAppConfig = null;
-        _cloudNotice = null;
-        _lastCloudVerificationTime = DateTime.now();
-        return;
-      }
-
-      // 🚀 缓存检查：如果5分钟内已加载过，直接跳过
-      if (_lastCloudVerificationTime != null) {
-        final duration = DateTime.now().difference(_lastCloudVerificationTime!);
-        if (duration < AppProvider._cloudVerificationCacheDuration) {
-          return;
-        }
-      }
-
-      if (kDebugMode) {
-        debugPrint('AppProvider: 开始加载云验证数据');
-      }
-
-      // 并行加载配置和公告
-      final futures = await Future.wait([
-        _cloudService.fetchAppConfig(),
-        _cloudService.fetchAppNotice(),
-      ]);
-
-      final configResponse = futures[0] as CloudAppConfigResponse?;
-      final noticeResponse = futures[1] as CloudNoticeResponse?;
-
-      // 处理配置响应
-      if (configResponse != null && configResponse.isSuccess) {
-        _cloudAppConfig = configResponse.msg;
-
-        // 检查是否需要更新
-        await _checkCloudUpdate();
-      } else {
-        if (kDebugMode) {
-          debugPrint('AppProvider: 云配置加载失败');
-        }
-      }
-
-      // 处理公告响应
-      if (noticeResponse != null && noticeResponse.isSuccess) {
-        _cloudNotice = noticeResponse.msg;
-        // 云公告加载成功
-      } else {
-        // 云公告加载失败
-      }
-
-      // 🚀 更新缓存时间
-      _lastCloudVerificationTime = DateTime.now();
-    } on Object {
-      // 加载云验证数据异常
+  /// 拉远程配置（5 分钟缓存沿用旧公告/更新节奏）。
+  /// 双源皆失败时保留旧值（首次为 null），静默不抛。
+  Future<void> _loadRemoteConfig() async {
+    if (_lastRemoteConfigTime != null &&
+        DateTime.now().difference(_lastRemoteConfigTime!) <
+            AppProvider._remoteConfigCacheDuration) {
+      return;
     }
+    final config = await _remoteConfigService.fetch();
+    if (config != null) {
+      _remoteConfig = config;
+    }
+    _lastRemoteConfigTime = DateTime.now();
   }
 
-  /// 检查云端更新
-  ///
-  /// iOS: 通过iTunes API检查App Store版本（符合Apple规范）
-  /// Android: 通过自有服务器检查版本
-  Future<void> _checkCloudUpdate() async {
-    try {
-      // ⚠️ iOS平台使用iTunes API，不使用自有服务器
-      if (Platform.isIOS) {
-        // iOS通过App Store检查更新（在需要时调用）
-        // 这里不自动检查，避免启动时频繁访问App Store API
-        return;
-      }
-
-      // Android平台继续使用原有逻辑
-      if (_cloudAppConfig == null) {
-        return;
-      }
-
-      // 获取当前应用版本
-      final currentVersion = Config.AppConfig.appVersion;
-
-      // 比较版本
-      final hasUpdate = _cloudService.isVersionNewer(
-        currentVersion,
-        _cloudAppConfig!.version,
-      );
-
-      if (hasUpdate || _cloudAppConfig!.isForceUpdate) {
-        debugPrint(
-          'AppProvider: 发现云端更新 - 当前版本: $currentVersion, 最新版本: ${_cloudAppConfig!.version}',
-        );
-        debugPrint('AppProvider: 强制更新: ${_cloudAppConfig!.isForceUpdate}');
-      }
-    } on Object catch (e) {
-      debugPrint('AppProvider: 检查云端更新异常: $e');
-    }
-  }
-
-  /// 手动刷新云验证数据
-  Future<void> refreshCloudData() async {
-    await _loadCloudVerificationData();
+  Future<void> refreshRemoteConfig() async {
+    await _loadRemoteConfig();
     notifyListeners();
   }
-
-  /// 获取云端公告内容列表
-  List<String> getCloudNotices() => _cloudNotice?.formattedNotices ?? [];
-
-  /// 获取云端版本信息列表
-  List<String> getCloudVersionInfo() =>
-      _cloudAppConfig?.formattedVersionInfo ?? [];
-
-  /// 是否有云端更新
-  Future<bool> hasCloudUpdate() async {
-    try {
-      if (_cloudAppConfig == null) {
-        return false;
-      }
-
-      final currentVersion = Config.AppConfig.appVersion;
-
-      return _cloudService.isVersionNewer(
-        currentVersion,
-        _cloudAppConfig!.version,
-      );
-    } on Object catch (e) {
-      debugPrint('AppProvider: 检查是否有云端更新异常: $e');
-      return false;
-    }
-  }
-
-  /// 是否强制更新
-  bool isForceCloudUpdate() => _cloudAppConfig?.isForceUpdate ?? false;
 }

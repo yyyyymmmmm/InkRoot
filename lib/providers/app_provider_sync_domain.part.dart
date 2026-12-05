@@ -98,11 +98,11 @@ extension AppProviderSyncDomain on AppProvider {
         }
       });
 
-      // 🚀 延迟5秒加载云验证和公告（进一步降低启动负担）
+      // 🚀 延迟5秒加载远程配置公告（进一步降低启动负担）
       Future.delayed(const Duration(seconds: 5), () {
-        if (mounted && Config.AppConfig.enableCloudVerification) {
+        if (mounted) {
           if (kDebugMode) {
-            debugPrint('AppProvider: 延迟加载通知和云验证');
+            debugPrint('AppProvider: 延迟加载远程配置公告');
           }
           refreshAnnouncements()
               .then((_) => refreshUnreadAnnouncementsCount())

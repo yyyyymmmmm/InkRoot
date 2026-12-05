@@ -17,7 +17,7 @@
 /// - app_provider_sync.part.dart          fetch/sync-with-server (pre-existing)
 /// - app_provider_integrations.part.dart  WebDAV + Notion
 /// - app_provider_reminders.part.dart     reminders/notifications
-/// - app_provider_misc.part.dart          prefs/theme/announcements/cloud/widget
+/// - app_provider_misc.part.dart          prefs/theme/announcements/remote-config/widget
 ///
 /// Extensions in the same library keep private-state access,
 /// notifyListeners timing and every existing call site unchanged.
@@ -36,15 +36,14 @@ import 'package:inkroot/config/app_config.dart' as Config;
 import 'package:inkroot/models/annotation_model.dart'; // ✅ 新增：批注模型
 import 'package:inkroot/models/announcement_model.dart';
 import 'package:inkroot/models/app_config_model.dart';
-import 'package:inkroot/models/cloud_verification_models.dart';
 import 'package:inkroot/models/load_more_state.dart';
 import 'package:inkroot/models/note_model.dart';
 import 'package:inkroot/models/reminder_notification_model.dart';
+import 'package:inkroot/models/remote_config.dart';
 import 'package:inkroot/models/sort_order.dart';
 import 'package:inkroot/models/user_model.dart';
 import 'package:inkroot/models/webdav_config.dart';
 import 'package:inkroot/services/api_service_factory.dart';
-import 'package:inkroot/services/cloud_verification_service.dart';
 import 'package:inkroot/services/database_service.dart';
 import 'package:inkroot/services/incremental_sync_service.dart';
 import 'package:inkroot/services/local_reference_service.dart';
@@ -57,6 +56,7 @@ import 'package:inkroot/services/notification_service.dart';
 import 'package:inkroot/services/notion_sync_service.dart';
 import 'package:inkroot/services/preferences_service.dart';
 import 'package:inkroot/services/reminder_notification_service.dart';
+import 'package:inkroot/services/remote_config_service.dart';
 import 'package:inkroot/services/sync_merge_helper.dart' as sync_merge;
 import 'package:inkroot/services/sync_status_helper.dart' as sync_status;
 import 'package:inkroot/services/umeng_analytics_service.dart';
@@ -67,6 +67,7 @@ import 'package:inkroot/services/widget_snapshot_service.dart';
 import 'package:inkroot/utils/error_handler.dart';
 // 🚀 大厂标准：监控工具
 import 'package:inkroot/utils/logger.dart';
+import 'package:inkroot/utils/path_safety.dart';
 import 'package:inkroot/utils/performance_tracker.dart';
 import 'package:inkroot/widgets/cached_avatar.dart';
 import 'package:inkroot/widgets/update_dialog.dart';
@@ -165,7 +166,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   Timer? _pendingDeleteCommitTimer;
 
   // 通知相关属性
-  final CloudVerificationService _cloudService = CloudVerificationService();
+  final RemoteConfigService _remoteConfigService = RemoteConfigService();
   final NotificationService _notificationService = NotificationService();
   // 🔥 暴露notificationService供main.dart使用
   NotificationService get notificationService => _notificationService;
@@ -184,12 +185,10 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   final List<Announcement> _announcements = []; // 公告列表
   // 🔄 已移除 _lastReadAnnouncementId，使用SharedPreferences中的列表管理已读状态
 
-  // 云验证相关
-  CloudAppConfigData? _cloudAppConfig;
-  CloudNoticeData? _cloudNotice;
-  DateTime? _lastCloudVerificationTime; // 🚀 上次加载云验证数据的时间
-  static const Duration _cloudVerificationCacheDuration =
-      Duration(minutes: 5); // 🚀 缓存5分钟
+  // 远程配置（更新检查 + 公告，静态 JSON 双源，失败静默）
+  RemoteConfig? _remoteConfig;
+  DateTime? _lastRemoteConfigTime;
+  static const Duration _remoteConfigCacheDuration = Duration(minutes: 5);
 
   // 获取排序后的笔记
   List<Note> _getSortedNotes() => sortedNotesCopy(_notes, _sortOrder);
@@ -269,8 +268,7 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
 
   int get unreadAnnouncementsCount => _unreadAnnouncementsCount;
   List<Announcement> get announcements => _announcements;
-  CloudAppConfigData? get cloudAppConfig => _cloudAppConfig;
-  CloudNoticeData? get cloudNotice => _cloudNotice;
+  RemoteConfig? get remoteConfig => _remoteConfig;
 
   Future<List<Note>> searchNotes(String query) async {
     final results = await _databaseService.searchNotes(query);
@@ -557,12 +555,12 @@ class AppProvider with ChangeNotifier implements NotificationAppProviderBridge {
   @override
   Future<void> refreshUnreadAnnouncementsCount() async {
     try {
-      // 🚀 不立即刷新云验证数据，而是检查缓存
+      // 🚀 不立即刷新远程配置，而是检查缓存
       // 只有当缓存过期时才刷新（避免启动时网络请求）
-      if (_lastCloudVerificationTime == null ||
-          DateTime.now().difference(_lastCloudVerificationTime!) >
-              _cloudVerificationCacheDuration) {
-        await refreshCloudData();
+      if (_lastRemoteConfigTime == null ||
+          DateTime.now().difference(_lastRemoteConfigTime!) >
+              _remoteConfigCacheDuration) {
+        await refreshRemoteConfig();
       }
 
       // 🔄 使用新的状态管理机制更新通知数量

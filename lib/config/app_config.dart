@@ -24,16 +24,6 @@ class AppConfig {
   /// 构建号（单一真源：来自打包元数据 / pubspec.yaml）
   static int get buildNumber => int.tryParse(AppInfoService.buildNumber) ?? 0;
 
-  /// 应用ID
-  static const String appId = '10002';
-
-  /// 应用密钥：仅构建时注入（--dart-define=CLOUD_VERIFY_APP_KEY=...），
-  /// 源码不带默认值；未注入时云验证自动降级为不可用。
-  /// 注意：客户端密钥可被提取，只能当公开标识，服务端不得信任其 check。
-  static const String appKey = String.fromEnvironment(
-    'CLOUD_VERIFY_APP_KEY',
-  );
-
   /// 应用包名
   static const String packageName = AppIdentity.packageName;
 
@@ -63,17 +53,17 @@ class AppConfig {
   /// 官方Memos服务器地址
   static const String officialMemosServer = 'https://memos.didichou.site';
 
-  /// API基础地址
-  static const String apiBaseUrl = 'https://api.didichou.site';
+  /// 远程配置（更新检查 + 公告）双源，国内优先：
+  /// 主源 jsDelivr CDN（国内有节点），备源 GitHub raw。
+  /// 配置本体是仓内 config/remote-config.json，改完推 main 即生效；
+  /// 双源皆失败时客户端静默（无公告、不提示更新），不阻断使用。
+  static const List<String> remoteConfigUrlStrings = [
+    'https://cdn.jsdelivr.net/gh/yyyyymmmmm/InkRoot@main/config/remote-config.json',
+    'https://raw.githubusercontent.com/yyyyymmmmm/InkRoot/main/config/remote-config.json',
+  ];
 
-  /// 云验证API地址
-  static const String cloudVerificationUrl = '$apiBaseUrl/api.php';
-
-  /// 应用更新检查地址
-  static const String appUpdateUrl = '$apiBaseUrl/admin/applist.php';
-
-  /// 云公告URL
-  static String getCloudNoticeUrl() => '$apiBaseUrl/notice.php';
+  static List<Uri> get remoteConfigUrls =>
+      remoteConfigUrlStrings.map(Uri.parse).toList();
 
   // ==================== 🚀 Sentry监控配置 ====================
 
@@ -510,12 +500,6 @@ class AppConfig {
   static const String googlePlayPackage = packageName;
 
   // ==================== 功能开关 ====================
-
-  /// 是否启用云验证
-  /// 公告/配置接口依赖构建时注入的应用 ID 和密钥。
-  /// iOS 仍不使用自有更新检查，但可以读取后端公告。
-  static bool get enableCloudVerification =>
-      appId.isNotEmpty && appKey.isNotEmpty;
 
   /// 是否启用自动更新检查
   /// ⚠️ iOS平台禁用（Apple要求更新必须通过App Store）
