@@ -41,6 +41,24 @@ void main() {
       expect(config.backupImages, isFalse);
     });
 
+    test('syncPath 含 .. 段时配置无效', () {
+      const bad = WebDavConfig(
+        serverUrl: 'https://dav.example.com',
+        username: 'alice',
+        password: 'secret',
+        syncPath: '/inkroot/../../etc/',
+      );
+      expect(bad.hasSafeSyncPath, isFalse);
+      expect(bad.isValid, isFalse);
+      const good = WebDavConfig(
+        serverUrl: 'https://dav.example.com',
+        username: 'alice',
+        password: 'secret',
+        syncPath: '/inkroot/',
+      );
+      expect(good.isValid, isTrue);
+    });
+
     test('默认要求 HTTPS 或本机/内网 HTTP', () {
       expect(
         const WebDavConfig(serverUrl: 'https://dav.example.com')
