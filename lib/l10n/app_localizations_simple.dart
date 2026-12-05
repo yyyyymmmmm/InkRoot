@@ -473,7 +473,7 @@ class AppLocalizationsSimple {
       _t('onboardingDesc2', fallback: '支持层级标签、搜索和回顾，记录多了也能找回来');
   String get onboardingTitle3 => _t('onboardingTitle3', fallback: '随时随地同步');
   String get onboardingDesc3 =>
-      _t('onboardingDesc3', fallback: '可连接官方服务器或自部署 Memos，多端同步由你选择');
+      _t('onboardingDesc3', fallback: '连接你自己的 Memos 服务器，多端同步由你选择');
   String get onboardingTitle4 => _t('onboardingTitle4', fallback: '多平台支持');
   String get onboardingDesc4 =>
       _t('onboardingDesc4', fallback: '支持手机、平板、电脑多端协作\n让你的创作思路在任何设备上延续');
@@ -831,7 +831,7 @@ class AppLocalizationsSimple {
   String get appIntroduction => _t(
         'appIntroduction',
         fallback:
-            'InkRoot 是一款面向个人记录和知识整理的笔记应用。你可以本地使用，也可以连接官方服务器或自部署 Memos 服务同步笔记。',
+            'InkRoot 是一款面向个人记录和知识整理的笔记应用。你可以本地使用，也可以连接自己的 Memos 服务器同步笔记。',
       );
   String get appTechDescription => _t(
         'appTechDescription',
@@ -1066,7 +1066,7 @@ class AppLocalizationsSimple {
   String get whatIsServer => _t('whatIsServer', fallback: '什么是服务器？');
   String get whatIsServerAnswer => _t(
         'whatIsServerAnswer',
-        fallback: '服务器用于存储和同步您的笔记数据。推荐使用官方服务器，也可以使用自己部署的 Memos 服务器。',
+        fallback: '服务器用于存储和同步您的笔记数据。填写你自己部署的 Memos 服务器地址。',
       );
   String get howToSyncData => _t('howToSyncData', fallback: '如何同步数据？');
   String get howToSyncDataAnswer => _t(

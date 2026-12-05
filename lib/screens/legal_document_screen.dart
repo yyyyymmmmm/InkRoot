@@ -262,8 +262,8 @@ class LegalDocumentScreen extends StatelessWidget {
         _LegalSection(
           title: isZh ? '我们如何处理数据' : 'How We Handle Data',
           content: isZh
-              ? '${AppConfig.appName} 默认以本地优先方式运行。笔记、图片、标签和配置优先保存在你的设备上；当你登录官方服务器、连接自部署 Memos、配置 WebDAV、启用 AI 或提交反馈时，相关数据会按你的操作发送到对应服务。\n\n我们不会出售个人信息，也不会为了广告画像读取或分析你的私人笔记内容。'
-              : '${AppConfig.appName} is local-first by default. Notes, images, tags, and settings are stored on your device first. When you sign in to the official server, connect a self-hosted Memos server, configure WebDAV, enable AI, or submit feedback, relevant data is sent to the corresponding service based on your action.\n\nWe do not sell personal information or read/analyze your private notes for advertising profiles.',
+              ? '${AppConfig.appName} 默认以本地优先方式运行。笔记、图片、标签和配置优先保存在你的设备上；当你连接自己的 Memos 服务器、配置 WebDAV、启用 AI 或提交反馈时，相关数据会按你的操作发送到对应服务。\n\n我们不会出售个人信息，也不会为了广告画像读取或分析你的私人笔记内容。'
+              : '${AppConfig.appName} is local-first by default. Notes, images, tags, and settings are stored on your device first. When you connect your own Memos server, configure WebDAV, enable AI, or submit feedback, relevant data is sent to the corresponding service based on your action.\n\nWe do not sell personal information or read/analyze your private notes for advertising profiles.',
           highlight: true,
         ),
         _LegalSection(
@@ -273,7 +273,7 @@ class LegalDocumentScreen extends StatelessWidget {
               : '• Account profile, email, server address, and access token: used for sign-in and sync with the Memos service you choose\n• Notes, images, tags, reminders, and attachments: used for local capture, sync, backup, import/export, and image preview\n• WebDAV address, username, and password: used for backup and restore you configure\n• AI API URL, model name, API key, and selected text: used only for AI features you trigger\n• Camera, photo library, microphone, speech recognition, and notification permissions: used for photos, image selection/saving, voice input, and local reminders\n• Device, app version, error, or feedback content: used only when you submit feedback or enable the related service',
         ),
         _LegalSection(
-          title: isZh ? '官方服务器与自部署服务' : 'Official and Self-Hosted Services',
+          title: isZh ? '自部署服务' : 'Self-Hosted Services',
           content: isZh
               ? '使用官方服务器时，账号资料、笔记、附件和同步记录会保存在官方服务器上，用于提供登录、同步、公告和必要的服务维护。使用自部署 Memos、WebDAV 或第三方 AI 服务时，相关数据由你选择的服务处理，InkRoot 无法直接管理这些服务中的账号和数据。'
               : 'When you use the official server, account profile, notes, attachments, and sync records are stored on the official server to provide sign-in, sync, notices, and necessary service maintenance. When you use self-hosted Memos, WebDAV, or third-party AI services, the selected service processes the related data, and InkRoot cannot directly manage accounts or data in those services.',

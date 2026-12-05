@@ -283,9 +283,9 @@ class Translations {
     },
     'onboardingTitle3': {'zh': '随时随地同步', 'en': 'Sync Anytime, Anywhere'},
     'onboardingDesc3': {
-      'zh': '可连接官方服务器或自部署 Memos，多端同步由你选择',
+      'zh': '连接你自己的 Memos 服务器，多端同步由你选择',
       'en':
-          'Connect to the official server or a self-hosted Memos service. Sync is your choice.',
+          'Connect to your own Memos server. Sync is your choice.',
     },
     'onboardingTitle4': {'zh': '多平台支持', 'en': 'Multi-Platform Support'},
     'onboardingDesc4': {
@@ -782,9 +782,9 @@ class Translations {
           'Settle patiently, then speak with force.\nEvery note you take becomes a root for what comes next.',
     },
     'appIntroduction': {
-      'zh': 'InkRoot 是一款面向个人记录和知识整理的笔记应用。你可以本地使用，也可以连接官方服务器或自部署 Memos 服务同步笔记。',
+      'zh': 'InkRoot 是一款面向个人记录和知识整理的笔记应用。你可以本地使用，也可以连接自己的 Memos 服务器同步笔记。',
       'en':
-          'InkRoot is a note app for personal capture and knowledge organization. You can use it locally, connect to the official server, or sync with a self-hosted Memos service.',
+          'InkRoot is a note app for personal capture and knowledge organization. You can use it locally, sync with your own Memos server.',
     },
     'appTechDescription': {
       'zh': '这些是当前版本已经开放的主要能力。不同 Memos 服务器版本的接口能力不同，应用会按服务器版本自动适配并尽量降级处理。',
@@ -1169,7 +1169,7 @@ class Translations {
     },
     'whatIsServer': {'zh': '什么是服务器？', 'en': 'What is a server?'},
     'whatIsServerAnswer': {
-      'zh': '服务器用于存储和同步您的笔记数据。推荐使用官方服务器，也可以使用自己部署的 Memos 服务器。',
+      'zh': '服务器用于存储和同步您的笔记数据。填写你自己部署的 Memos 服务器地址。',
       'en':
           'The server is used to store and sync your notes data. Official server is recommended, but you can also use your own deployed Memos server.',
     },
