@@ -1,0 +1,16 @@
+{
+  "relations": [
+    {
+      "memo": {
+        "name": "memos/E6Bxq4ZR57T5Vhg7PTnKx4",
+        "snippet": "contract memo one edited #contract"
+      },
+      "relatedMemo": {
+        "name": "memos/3tFXCik5B7qR8a3KJPQBNs",
+        "snippet": "contract memo two"
+      },
+      "type": "REFERENCE"
+    }
+  ],
+  "nextPageToken": ""
+}

@@ -1,0 +1,91 @@
+{
+  "memos": [
+    {
+      "name": "memos/83BVqi49VwtRHAzVRgJqvh",
+      "creator": "users/contractuser",
+      "content": "contract memo two",
+      "visibility": "PUBLIC",
+      "state": "NORMAL",
+      "pinned": false,
+      "attachments": [],
+      "relations": [
+        {
+          "memo": {
+            "name": "memos/KLmjmUSw3EB8A7SYTMwWdM",
+            "snippet": ""
+          },
+          "relatedMemo": {
+            "name": "memos/83BVqi49VwtRHAzVRgJqvh",
+            "snippet": ""
+          },
+          "type": "REFERENCE"
+        }
+      ],
+      "reactions": [],
+      "tags": [],
+      "property": {
+        "title": "",
+        "hasLink": false,
+        "hasCode": false,
+        "hasTaskList": false,
+        "hasIncompleteTasks": false,
+        "hasInlineImage": false
+      },
+      "snippet": "contract memo two",
+      "createTime": "2026-12-05T11:27:01Z",
+      "updateTime": "2026-12-05T11:27:01Z",
+      "commentCount": 0
+    },
+    {
+      "name": "memos/KLmjmUSw3EB8A7SYTMwWdM",
+      "creator": "users/contractuser",
+      "content": "contract memo one edited #contract",
+      "visibility": "PRIVATE",
+      "state": "NORMAL",
+      "pinned": true,
+      "attachments": [
+        {
+          "name": "attachments/9ym9psXpXMcLrUz8odsN9x",
+          "creator": "users/contractuser",
+          "filename": "contract.png",
+          "type": "image/png",
+          "content": "",
+          "externalLink": "",
+          "memo": "memos/KLmjmUSw3EB8A7SYTMwWdM",
+          "size": "67",
+          "createTime": "2026-12-05T11:27:01Z"
+        }
+      ],
+      "relations": [
+        {
+          "memo": {
+            "name": "memos/KLmjmUSw3EB8A7SYTMwWdM",
+            "snippet": ""
+          },
+          "relatedMemo": {
+            "name": "memos/83BVqi49VwtRHAzVRgJqvh",
+            "snippet": ""
+          },
+          "type": "REFERENCE"
+        }
+      ],
+      "reactions": [],
+      "tags": [
+        "contract"
+      ],
+      "property": {
+        "title": "",
+        "hasLink": false,
+        "hasCode": false,
+        "hasTaskList": false,
+        "hasIncompleteTasks": false,
+        "hasInlineImage": false
+      },
+      "snippet": "contract memo one edited #contract",
+      "createTime": "2026-12-05T11:27:01Z",
+      "updateTime": "2026-12-05T11:27:01Z",
+      "commentCount": 0
+    }
+  ],
+  "nextPageToken": ""
+}

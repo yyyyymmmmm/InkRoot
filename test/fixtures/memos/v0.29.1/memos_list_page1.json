@@ -1,0 +1,39 @@
+{
+  "memos": [
+    {
+      "name": "memos/3tFXCik5B7qR8a3KJPQBNs",
+      "state": "NORMAL",
+      "creator": "users/contractuser",
+      "createTime": "2026-12-05T11:27:00Z",
+      "updateTime": "2026-12-05T11:27:00Z",
+      "content": "contract memo two",
+      "visibility": "PUBLIC",
+      "tags": [],
+      "pinned": false,
+      "attachments": [],
+      "relations": [
+        {
+          "memo": {
+            "name": "memos/E6Bxq4ZR57T5Vhg7PTnKx4",
+            "snippet": ""
+          },
+          "relatedMemo": {
+            "name": "memos/3tFXCik5B7qR8a3KJPQBNs",
+            "snippet": ""
+          },
+          "type": "REFERENCE"
+        }
+      ],
+      "reactions": [],
+      "property": {
+        "hasLink": false,
+        "hasTaskList": false,
+        "hasCode": false,
+        "hasIncompleteTasks": false,
+        "title": ""
+      },
+      "snippet": "contract memo two"
+    }
+  ],
+  "nextPageToken": "CAEQAQ=="
+}
